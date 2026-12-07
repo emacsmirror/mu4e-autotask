@@ -423,6 +423,21 @@ The calendar id is the fixture constant cal@example.com."
   "Return non-nil if BUFFER is a per-RSVP iTIP reply buffer."
   (string-prefix-p " *mu4e-autotask-rsvp*" (buffer-name buffer)))
 
+(defun mu4e-autotask-test--require-without-org-gcal
+    (real-require feature &optional filename noerror)
+  "Call REAL-REQUIRE on FEATURE, FILENAME and NOERROR as if org-gcal is absent.
+For org-gcal, return nil if NOERROR is non-nil, else signal `file-missing'."
+  (cond
+   ((not (eq feature 'org-gcal))
+    (funcall real-require feature filename noerror))
+   (noerror
+    nil)
+   (t
+    (signal 'file-missing
+            '("Cannot open load file"
+              "No such file or directory"
+              "org-gcal")))))
+
 (defun mu4e-autotask-test--reply-buffer ()
   "Return the single live per-RSVP reply buffer; fail unless exactly one."
   (let ((buffers
@@ -464,9 +479,9 @@ CHOICE stands in for `read-multiple-choice' and SEND for
   "Event target stand-in naming a file that must never be written."
   '("/nonexistent.org" . "cal@example.com"))
 
-;; Value-less declarations: the org-gcal package is absent from the test
-;; environment, so `mu4e-autotask-test--with-rsvp' binds its name
-;; customizations to their org-gcal defaults.
+;; Value-less declarations: `mu4e-autotask-test--with-rsvp' hides any
+;; installed org-gcal, so it binds its name customizations to their org-gcal
+;; defaults.
 (defvar org-gcal-drawer-name)
 (defvar org-gcal-calendar-id-property)
 
@@ -479,11 +494,12 @@ flow runs regardless of the ambient session: `mu4e-autotask-rules' and
 `mu4e-autotask-pre-action-hook' to nil, `mu4e-autotask-handle-icalendar'
 to t, and `mu4e-autotask-icalendar-event-target-function' to nil.  Binds the
 variable `user-full-name' non-empty, which the RSVP flow requires, and the
-org-gcal drawer and property names to their org-gcal defaults, as the package
-itself is absent from the test environment.  On exit kills the
-recorded draft buffer and any per-RSVP reply buffers, and deletes the files
-in `mu4e-autotask-test--files' along with any buffers visiting them, unsaved
-changes discarded."
+org-gcal drawer and property names to their org-gcal defaults.  Makes
+`require' treat org-gcal as not installed, so tests stub
+`org-gcal-post-at-point' without an installed org-gcal loading over the stub.
+On exit kills the recorded draft buffer and any per-RSVP reply buffers, and
+deletes the files in `mu4e-autotask-test--files' along with any buffers
+visiting them, unsaved changes discarded."
   (declare (indent 0) (debug t))
   `(let
        ((mu4e-autotask-test--draft-to nil)
@@ -506,7 +522,11 @@ changes discarded."
          (cl-letf (((symbol-function 'mu4e-compose-reply-to)
                     #'mu4e-autotask-test--reply-to)
                    ((symbol-function 'mu4e-personal-addresses)
-                    #'mu4e-autotask-test--personal-addresses))
+                    #'mu4e-autotask-test--personal-addresses)
+                   ((symbol-function 'require)
+                    (apply-partially
+                     #'mu4e-autotask-test--require-without-org-gcal
+                     (symbol-function 'require))))
            ,@body)
        (when (buffer-live-p mu4e-autotask-test--draft-buffer)
          (kill-buffer mu4e-autotask-test--draft-buffer))
@@ -747,24 +767,19 @@ CHARSET is the part's declared charset, or nil for none.  Return what
 
 (defmacro mu4e-autotask-test--without-org-gcal (&rest body)
   "Run BODY with org-gcal absent and the accept/confirm/send stand-ins installed.
-`org-gcal-post-at-point' is undefined and `require' fails for org-gcal, while
-the RSVP prompt accepts, the send confirmation is accepted, and the send runs
-the sent hooks."
+`org-gcal-post-at-point' is undefined, while the RSVP prompt accepts, the send
+confirmation is accepted, and the send runs the sent hooks.  Use it inside
+`mu4e-autotask-test--with-rsvp', which makes `require' treat org-gcal as not
+installed."
   (declare (indent 0) (debug t))
-  `(let ((real-require (symbol-function 'require)))
-     (cl-letf (((symbol-function 'org-gcal-post-at-point) nil)
-               ((symbol-function 'require)
-                (lambda (feature &optional filename noerror)
-                  (if (eq feature 'org-gcal)
-                      nil
-                    (funcall real-require feature filename noerror))))
-               ((symbol-function 'read-multiple-choice)
-                #'mu4e-autotask-test--choose-accept)
-               ((symbol-function 'y-or-n-p)
-                #'mu4e-autotask-test--confirm-send)
-               ((symbol-function 'message-send-and-exit)
-                #'mu4e-autotask-test--send-running-hooks))
-       ,@body)))
+  `(cl-letf (((symbol-function 'org-gcal-post-at-point) nil)
+             ((symbol-function 'read-multiple-choice)
+              #'mu4e-autotask-test--choose-accept)
+             ((symbol-function 'y-or-n-p)
+              #'mu4e-autotask-test--confirm-send)
+             ((symbol-function 'message-send-and-exit)
+              #'mu4e-autotask-test--send-running-hooks))
+     ,@body))
 
 ;;; Dispatch
 
@@ -1077,6 +1092,31 @@ The entry is appended to the target file's buffer."
         (with-current-buffer (find-buffer-visiting org-file)
           (buffer-string))))
       (mu4e-autotask-test--should-leave-unsaved org-file ""))))
+
+(ert-deftest
+    mu4e-autotask-test-icalendar-installed-org-gcal-keeps-stub
+    ()
+  "An org-gcal on `load-path' does not replace the recording stub.
+Skipped once org-gcal is loaded, as `require' would then not load the fake."
+  (skip-unless (not (featurep 'org-gcal)))
+  (let* ((dir (make-temp-file "mu4e-autotask-test" t))
+         (load-path (cons dir load-path)))
+    (unwind-protect
+        (progn
+          (with-temp-file (expand-file-name "org-gcal.el" dir)
+            (insert
+             ";;; org-gcal.el --- fake -*- lexical-binding: t -*-\n"
+             "(defun org-gcal-post-at-point (&rest _)\n"
+             "  (error \"Installed org-gcal loaded\"))\n"
+             "(provide 'org-gcal)\n"))
+          (mu4e-autotask-test--with-rsvp
+            (mu4e-autotask-test--accept-records
+             (mu4e-autotask-test--request-msg))
+            (should
+             (string-match-p
+              mu4e-autotask-test--recorded-event-re
+              mu4e-autotask-test--posted))))
+      (delete-directory dir t))))
 
 (ert-deftest mu4e-autotask-test-icalendar-decline-sends-without-event
     ()
