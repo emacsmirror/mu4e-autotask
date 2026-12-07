@@ -90,12 +90,15 @@ that receives the message plist and returns a cons =(ORG-FILE . CALENDAR-ID)=:
 the org-gcal file the event entry is appended to, and the Google calendar id
 (the calendar's email-address form) it is posted to.  Return nil to skip event
 creation for that message.  org-gcal is loaded only when this fires; it is not
-a declared package dependency.  Declined invitations never create events.  The
-event entry is titled after the invitation's =SUMMARY=, falling back to the
-message subject, or to =(no title)= if both are blank.  The entry is appended to
-the file's buffer and left unsaved there, as org-gcal leaves its own edits.
-Recording is refused, after the RSVP has been sent, while an org-capture into
-the file is open, as aborting that capture can delete the entry.
+a declared package dependency.  Declined invitations never create events.
+Accepting, also tentatively, an invitation with a recurrence rule (=RRULE=)
+signals an error, before the RSVP is sent, if the function returns a target for
+it, as org-gcal cannot create recurring events; declining it still sends the
+RSVP.  The event entry is titled after the invitation's =SUMMARY=, falling back
+to the message subject, or to =(no title)= if both are blank.  The entry is
+appended to the file's buffer and left unsaved there, as org-gcal leaves its own
+edits.  Recording is refused, after the RSVP has been sent, while an org-capture
+into the file is open, as aborting that capture can delete the entry.
 
 #+begin_src emacs-lisp
 (setq mu4e-autotask-icalendar-event-target-function

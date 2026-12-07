@@ -14,6 +14,16 @@ mu4e-autotask NEWS -- history of user-visible changes
     contexts, so one that switches context signals "No contexts
     defined".  `mu4e-context-current' is the template's context there.
 
+*** Accepting a recurring invitation to record is refused
+    Accepting an invitation with a recurrence rule (RRULE) recorded
+    only its first occurrence in Google Calendar, as org-gcal cannot
+    create recurring events, and for a weekly rule listing several
+    days the other days' timestamps led the event's description.
+    Accepting such an invitation, also tentatively, now signals an
+    error before the RSVP is sent if
+    `mu4e-autotask-icalendar-event-target-function' returns a target
+    for it.  Declining it still sends the RSVP.
+
 *** Recording an event leaves the event file unsaved
     Recording an event saved the event file, and was refused when a
     buffer visiting it had unsaved changes.  org-gcal edits the entry

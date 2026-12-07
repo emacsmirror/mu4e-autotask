@@ -269,6 +269,9 @@ Each `message-send-and-exit' stand-in's docstring says what it records.")
 (defvar mu4e-autotask-test--posted nil
   "Entry text captured by `mu4e-autotask-test--record-post', or nil.")
 
+(defvar mu4e-autotask-test--target-calls 0
+  "How many times an event target stand-in ran.")
+
 (defun mu4e-autotask-test--choose-accept (&rest _)
   "Stand-in for `read-multiple-choice': record the prompt, accept."
   (setq mu4e-autotask-test--prompted t)
@@ -476,8 +479,16 @@ CHOICE stands in for `read-multiple-choice' and SEND for
     (mu4e-autotask-dispatch msg)))
 
 (defun mu4e-autotask-test--nonexistent-target (_msg)
-  "Event target stand-in naming a file that must never be written."
+  "Event target stand-in naming a file that must never be written.
+Counts its calls in `mu4e-autotask-test--target-calls'."
+  (cl-incf mu4e-autotask-test--target-calls)
   '("/nonexistent.org" . "cal@example.com"))
+
+(defun mu4e-autotask-test--nil-target (_msg)
+  "Event target stand-in declining every message.
+Counts its calls in `mu4e-autotask-test--target-calls'."
+  (cl-incf mu4e-autotask-test--target-calls)
+  nil)
 
 ;; Value-less declarations: `mu4e-autotask-test--with-rsvp' hides any
 ;; installed org-gcal, so it binds its name customizations to their org-gcal
@@ -508,6 +519,7 @@ visiting them, unsaved changes discarded."
         (mu4e-autotask-test--prompted nil)
         (mu4e-autotask-test--sent nil)
         (mu4e-autotask-test--posted nil)
+        (mu4e-autotask-test--target-calls 0)
         (mu4e-autotask-rules nil)
         (mu4e-autotask-pre-action-hook nil)
         (mu4e-autotask-handle-icalendar t)
@@ -561,6 +573,13 @@ around the dispatch, then return the message
   "Return a fake REQUEST message whose iCalendar REGEXP is replaced by REP."
   (mu4e-autotask-test--invite-msg
    (mu4e-autotask-test--write-transformed-request regexp rep)))
+
+(defun mu4e-autotask-test--recurring-msg ()
+  "Return a fake REQUEST message for an event repeating weekly on Thu and Fri.
+Thursday is the weekday of the DTSTART in `mu4e-autotask-test--invite-ics', so
+DTSTART is the rule's first occurrence."
+  (mu4e-autotask-test--transformed-msg
+   "^DTEND:.*\n" "\\&RRULE:FREQ=WEEKLY;BYDAY=TH,FR\n"))
 
 (defun mu4e-autotask-test--no-organizer-msg (&optional reply-to)
   "Return a fake REQUEST message with no ORGANIZER, from sender@example.com.
@@ -1120,20 +1139,80 @@ Skipped once org-gcal is loaded, as `require' would then not load the fake."
 
 (ert-deftest mu4e-autotask-test-icalendar-decline-sends-without-event
     ()
-  "Declining sends the RSVP but records no event despite a target function."
+  "Declining sends the RSVP but records no event despite a target function.
+This holds for a recurring invitation too, whose acceptance is refused."
+  (dolist (make-msg
+           '(mu4e-autotask-test--request-msg
+             mu4e-autotask-test--recurring-msg))
+    (ert-info
+     ((symbol-name make-msg))
+     (mu4e-autotask-test--with-rsvp
+       (let ((mu4e-autotask-icalendar-event-target-function
+              #'mu4e-autotask-test--nonexistent-target))
+         (mu4e-autotask-test--dispatch-rsvp
+          (funcall make-msg)
+          #'mu4e-autotask-test--choose-decline
+          #'mu4e-autotask-test--send-running-hooks)
+         (should mu4e-autotask-test--sent)
+         (should (equal mu4e-autotask-test--target-calls 0))
+         (should-not mu4e-autotask-test--posted)
+         (with-current-buffer (mu4e-autotask-test--reply-buffer)
+           (should
+            (string-match-p
+             "PARTSTAT=DECLINED" (buffer-string)))))))))
+
+(ert-deftest mu4e-autotask-test-icalendar-recurring-accept-refused ()
+  "Accepting, also tentatively, a recurring invitation to record is refused.
+The error is signaled before sending, as org-gcal cannot create recurring
+events.  The event target function is called once, to find whether the event
+would be recorded."
+  (dolist (choose
+           '(mu4e-autotask-test--choose-accept
+             mu4e-autotask-test--choose-tentative))
+    (ert-info
+     ((symbol-name choose))
+     (mu4e-autotask-test--with-rsvp
+       (let ((mu4e-autotask-icalendar-event-target-function
+              #'mu4e-autotask-test--nonexistent-target))
+         (should
+          (equal
+           (should-error
+            (mu4e-autotask-test--dispatch-rsvp
+             (mu4e-autotask-test--recurring-msg)
+             choose
+             #'mu4e-autotask-test--send-running-hooks)
+            :type 'user-error)
+           '(user-error
+             "Cannot record a recurring event with org-gcal")))
+         (should-not mu4e-autotask-test--sent)
+         (should (equal mu4e-autotask-test--target-calls 1))
+         (should-not mu4e-autotask-test--posted))))))
+
+(ert-deftest mu4e-autotask-test-icalendar-recurring-target-nil-sends
+    ()
+  "Accepting a recurring invitation sends if the target function returns nil.
+No event would be recorded, so there is nothing to refuse.  The target function
+is called once."
   (mu4e-autotask-test--with-rsvp
-    (let ((msg (mu4e-autotask-test--request-msg))
-          (mu4e-autotask-icalendar-event-target-function
-           #'mu4e-autotask-test--nonexistent-target))
+    (let ((mu4e-autotask-icalendar-event-target-function
+           #'mu4e-autotask-test--nil-target))
       (mu4e-autotask-test--dispatch-rsvp
-       msg
-       #'mu4e-autotask-test--choose-decline
+       (mu4e-autotask-test--recurring-msg)
+       #'mu4e-autotask-test--choose-accept
        #'mu4e-autotask-test--send-running-hooks)
       (should mu4e-autotask-test--sent)
-      (should-not mu4e-autotask-test--posted)
-      (with-current-buffer (mu4e-autotask-test--reply-buffer)
-        (should
-         (string-match-p "PARTSTAT=DECLINED" (buffer-string)))))))
+      (should (equal mu4e-autotask-test--target-calls 1)))))
+
+(ert-deftest
+    mu4e-autotask-test-icalendar-recurring-without-target-sends
+    ()
+  "Without an event target function, accepting a recurring invitation sends."
+  (mu4e-autotask-test--with-rsvp
+    (mu4e-autotask-test--dispatch-rsvp
+     (mu4e-autotask-test--recurring-msg)
+     #'mu4e-autotask-test--choose-accept
+     #'mu4e-autotask-test--send-running-hooks)
+    (should mu4e-autotask-test--sent)))
 
 (ert-deftest mu4e-autotask-test-icalendar-rule-takes-precedence ()
   "A matching user rule wins over the built-in handler on a flagged message."
@@ -1223,18 +1302,15 @@ the recording to fail afterwards."
     ()
   "Org-gcal absent with a nil-returning target sends and calls the target once.
 The pre-send org-gcal check resolves the target before the send; the post-send
-hook must reuse that result rather than invoke the side-effecting target again."
+hook must not invoke the side-effecting target again."
   (mu4e-autotask-test--with-rsvp
-    (let* ((msg (mu4e-autotask-test--request-msg))
-           (calls 0)
-           (mu4e-autotask-icalendar-event-target-function
-            (lambda (_msg)
-              (cl-incf calls)
-              nil)))
+    (let ((msg (mu4e-autotask-test--request-msg))
+          (mu4e-autotask-icalendar-event-target-function
+           #'mu4e-autotask-test--nil-target))
       (mu4e-autotask-test--without-org-gcal
         (mu4e-autotask-dispatch msg))
       (should mu4e-autotask-test--sent)
-      (should (equal calls 1))
+      (should (equal mu4e-autotask-test--target-calls 1))
       (should-not mu4e-autotask-test--posted))))
 
 (ert-deftest
@@ -1272,12 +1348,9 @@ present as a warning rather than a failed send."
 (ert-deftest mu4e-autotask-test-icalendar-send-declined-no-event ()
   "Refusing the send confirmation bails without recording any event."
   (mu4e-autotask-test--with-rsvp
-    (let* ((msg (mu4e-autotask-test--request-msg))
-           (target-called nil)
-           (mu4e-autotask-icalendar-event-target-function
-            (lambda (_msg)
-              (setq target-called t)
-              '("/nonexistent.org" . "cal@example.com"))))
+    (let ((msg (mu4e-autotask-test--request-msg))
+          (mu4e-autotask-icalendar-event-target-function
+           #'mu4e-autotask-test--nonexistent-target))
       (cl-letf (((symbol-function 'read-multiple-choice)
                  #'mu4e-autotask-test--choose-accept)
                 ((symbol-function 'y-or-n-p)
@@ -1285,7 +1358,7 @@ present as a warning rather than a failed send."
                 ((symbol-function 'org-gcal-post-at-point)
                  #'mu4e-autotask-test--record-post))
         (should-error (mu4e-autotask-dispatch msg) :type 'user-error))
-      (should-not target-called)
+      (should (equal mu4e-autotask-test--target-calls 0))
       (should-not mu4e-autotask-test--posted))))
 
 (ert-deftest

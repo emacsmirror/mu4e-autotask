@@ -124,7 +124,10 @@ org-capture into the file is open, as aborting that capture can delete the
 entry.  When the variable itself is nil, the built-in invitation handler only
 sends the RSVP reply and never records events.  Recording an event requires
 org-gcal, which is loaded on first use and is not a declared package dependency.
-Declined invitations never create events.
+Declined invitations never create events, and the function is not called for
+them.  Accepting, also tentatively, an invitation with a recurrence rule (RRULE)
+signals an error, before the RSVP is sent, if the function returns a target for
+it, as org-gcal cannot create recurring events.
 
 For example:
 
@@ -998,38 +1001,35 @@ captures into, which would take in an entry appended at its end."
            ;; the variable, which could change before the hook fires.
            (target-fn mu4e-autotask-icalendar-event-target-function)
            (recording (and target-fn (not (eq status 'declined))))
-           ;; When org-gcal is absent the target must be resolved before
-           ;; the send (below) to fail fast; cache that result so the
-           ;; post-send hook reuses it rather than calling the
-           ;; (possibly side-effecting) target function a second time.
-           (target-resolved nil)
-           (pre-send-target nil))
-        ;; A missing org-gcal is fully predictable, so check before the
-        ;; send: an RSVP must not go out only for the recording to fail.
-        ;; But the target function may decline this message (returning nil),
-        ;; in which case nothing is recorded and org-gcal is not needed;
-        ;; only error here, before the send, when org-gcal is absent and
-        ;; the target actually wants to record.
-        (when (and recording
-                   (not
-                    (mu4e-autotask--icalendar-org-gcal-available-p)))
-          (setq
-           pre-send-target (funcall target-fn msg)
-           target-resolved t)
-          (when pre-send-target
-            (user-error "Recording the event requires org-gcal")))
+           (refusal
+            (and
+             recording
+             (cond
+              ;; org-gcal posts no recurrence, so it would record only
+              ;; the first occurrence.
+              ((gnus-icalendar-event:recurring-p event)
+               "Cannot record a recurring event with org-gcal")
+              ((not (mu4e-autotask--icalendar-org-gcal-available-p))
+               "Recording the event requires org-gcal")))))
+        ;; An RSVP must not go out only for the recording to fail.  But the
+        ;; target function may decline this message (returning nil), in which
+        ;; case nothing would be recorded.  Signaling an error rather than
+        ;; offering to send the RSVP without recording is a deliberate design
+        ;; decision: with a target, an accepted invitation is meant to be
+        ;; recorded, and one that cannot be is to be answered another way.
+        (when (and refusal (funcall target-fn msg))
+          (user-error "%s" refusal))
         (mu4e-autotask-do-send-email
          (mu4e-autotask--icalendar-compose-rsvp
           msg handle event status)
          (lambda ()
-           ;; Resolve the target only after the send is confirmed, unless
-           ;; the pre-send org-gcal check already resolved it: the target
-           ;; function may have side effects, so neither a cancelled send
-           ;; nor that check must (re)run it.
+           ;; Resolve the target only after the send is confirmed: the target
+           ;; function may have side effects, so a cancelled send must not run
+           ;; it, nor a refusal rerun it after it returned nil above.
            (when-let* ((target
-                        (if target-resolved
-                            pre-send-target
-                          (and recording (funcall target-fn msg)))))
+                        (and recording
+                             (not refusal)
+                             (funcall target-fn msg))))
              (mu4e-autotask--icalendar-create-org-gcal-event
               target title time description location))))))))
 
