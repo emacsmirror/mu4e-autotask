@@ -46,6 +46,15 @@ mu4e-autotask NEWS -- history of user-visible changes
 
 ** Bug Fixes
 
+*** Blank lines in recorded event titles and locations add no commas
+    Each run of line breaks in an invitation's SUMMARY or LOCATION was
+    recorded as ", ", so a line break at either end left the event's
+    title or location starting or ending with a comma, and a line of
+    only blanks between two others added a second comma.  Their lines
+    are now trimmed of blanks and joined with ", ", empty ones
+    dropped, and so are those of a message subject the event is titled
+    after.
+
 *** A recorded event keeps its description's leading blank line
     The event entry put the description right after its timestamp
     line, without the blank line org-gcal puts there.  org-gcal drops

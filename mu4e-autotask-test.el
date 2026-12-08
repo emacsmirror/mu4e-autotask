@@ -1528,16 +1528,39 @@ mark each continuation with exactly one leading space, and lose nothing."
 (ert-deftest
     mu4e-autotask-test-icalendar-location-collapsed-to-one-line
     ()
-  "A multi-line event location lands in the LOCATION property on one line."
+  "A multi-line event location lands in the LOCATION property on one line.
+Its lines are trimmed of blanks and joined with \", \", empty ones dropped."
   (mu4e-autotask-test--with-rsvp
     (let ((msg
            (mu4e-autotask-test--transformed-msg
-            "LOCATION:Room 5" "LOCATION:Room 5\\\\nFloor 2")))
+            "LOCATION:Room 5"
+            "LOCATION:\\\\nRoom 5 \\\\n \\\\n Floor 2\\\\n")))
       (mu4e-autotask-test--accept-records msg)
       (should mu4e-autotask-test--posted)
       (should
        (string-match-p
         "^:LOCATION: Room 5, Floor 2$" mu4e-autotask-test--posted)))))
+
+(ert-deftest
+    mu4e-autotask-test-icalendar-missing-or-blank-location-omitted
+    ()
+  "A missing, empty or blank event location writes no LOCATION line.
+A blank location has only line breaks and blanks."
+  (dolist (location-line
+           '(""
+             "LOCATION:\n"
+             "LOCATION: \n"
+             "LOCATION:\\\\n \\\\n\n"))
+    (ert-info
+     ((mu4e-autotask-test--case-label "LOCATION line: %S"
+                                      location-line))
+     (mu4e-autotask-test--with-rsvp
+       (mu4e-autotask-test--accept-records
+        (mu4e-autotask-test--transformed-msg
+         "LOCATION:Room 5\n" location-line))
+       (should mu4e-autotask-test--posted)
+       (should-not
+        (string-match-p "^:LOCATION:" mu4e-autotask-test--posted))))))
 
 (ert-deftest
     mu4e-autotask-test-icalendar-custom-org-gcal-names-honored
@@ -1557,12 +1580,13 @@ mark each continuation with exactly one leading space, and lose nothing."
 
 (ert-deftest mu4e-autotask-test-icalendar-multiline-summary-collapsed
     ()
-  "A multi-line event summary lands in the org heading on one line."
+  "A multi-line event summary lands in the org heading on one line.
+Its lines are trimmed of blanks and joined with \", \", empty ones dropped."
   (mu4e-autotask-test--with-rsvp
     (let ((msg
            (mu4e-autotask-test--transformed-msg
             "SUMMARY:Team meeting"
-            "SUMMARY:Team meeting\\\\nRoom 9")))
+            "SUMMARY:\\\\nTeam meeting \\\\n \\\\n Room 9\\\\n")))
       (mu4e-autotask-test--accept-records msg)
       (should mu4e-autotask-test--posted)
       (should
@@ -1574,13 +1598,18 @@ mark each continuation with exactly one leading space, and lose nothing."
     mu4e-autotask-test-icalendar-missing-or-blank-summary-title-fallback
     ()
   "A missing, empty or blank SUMMARY titles the event after the Subject.
-With an empty or blank Subject as well, the event is titled (no title)."
+The Subject's lines are trimmed of blanks and joined with \", \", empty
+ones dropped.  With an empty or blank Subject as well, the event is
+titled (no title)."
   (dolist (summary-line
            '("" "SUMMARY:\n" "SUMMARY: \n" "SUMMARY:\\\\n\n"))
     (pcase-dolist (`(,subject . ,title)
                    '(("Meeting" . "Meeting")
-                     ("" . "(no title)")
-                     (" " . "(no title)")))
+                     (" Meeting " . "Meeting")
+                     ("\nTeam meeting \n \n Room 9\n"
+                      .
+                      "Team meeting, Room 9")
+                     ("" . "(no title)") (" " . "(no title)")))
       (ert-info
        ((mu4e-autotask-test--case-label
          "SUMMARY line: %S, Subject: %S"

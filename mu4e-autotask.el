@@ -847,6 +847,14 @@ compose buffer current and return the organizer address the reply goes to."
             (kill-buffer reply-buffer)))))
     organizer))
 
+(defun mu4e-autotask--join-lines (text)
+  "Return the lines of TEXT trimmed of blanks and joined with \", \".
+Empty lines are dropped, so a line break at either end adds no comma.
+Return nil if TEXT is nil or all its lines are empty."
+  (when-let* ((lines
+               (and text (split-string text "[\r\n]+" t "[ \t]+"))))
+    (mapconcat #'identity lines ", ")))
+
 (defun mu4e-autotask--icalendar-sanitize-drawer-line (line)
   "Return LINE made safe for an org-gcal drawer, or nil to drop it.
 Drop a line that would close the drawer early; escape a column-zero heading
@@ -939,11 +947,9 @@ captures into, which would take in an entry appended at its end."
          ": "
          (cdr target)
          "\n")
-        (when (and location (not (zerop (length location))))
-          (insert
-           ":LOCATION: "
-           (replace-regexp-in-string "[\r\n]+" ", " location)
-           "\n"))
+        (when-let* ((joined-location
+                     (mu4e-autotask--join-lines location)))
+          (insert ":LOCATION: " joined-location "\n"))
         (insert ":END:\n" ":" org-gcal-drawer-name ":\n" time "\n")
         ;; Test the sanitized text, not the raw description: a description
         ;; of only newlines is non-empty yet sanitizes to "", which must
@@ -985,18 +991,13 @@ captures into, which would take in an entry appended at its end."
           ((status (mu4e-autotask--icalendar-read-status))
            ;; The summary slot may be nil (SUMMARY is optional in RFC
            ;; 5545) or contain newlines, neither of which an org heading
-           ;; tolerates.  A missing Subject is the empty string: never
-           ;; nil, `mu4e-message-field' already maps it.
+           ;; tolerates.
            (title
-            (let ((summary (gnus-icalendar-event:summary event))
-                  (subject (mu4e-message-field msg :subject)))
-              (cond
-               ((and summary (not (string-blank-p summary)))
-                (replace-regexp-in-string "[\r\n]+" ", " summary))
-               ((not (string-blank-p subject))
-                subject)
-               (t
-                "(no title)"))))
+            (or (mu4e-autotask--join-lines
+                 (gnus-icalendar-event:summary event))
+                (mu4e-autotask--join-lines
+                 (mu4e-message-field msg :subject))
+                "(no title)"))
            (time (gnus-icalendar-event:org-timestamp event))
            (description (gnus-icalendar-event:description event))
            (location (gnus-icalendar-event:location event))
