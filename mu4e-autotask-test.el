@@ -1571,39 +1571,33 @@ mark each continuation with exactly one leading space, and lose nothing."
         mu4e-autotask-test--posted)))))
 
 (ert-deftest
-    mu4e-autotask-test-icalendar-no-summary-falls-back-to-subject
+    mu4e-autotask-test-icalendar-missing-or-blank-summary-title-fallback
     ()
-  "An invitation without SUMMARY titles the event after the message subject."
-  (mu4e-autotask-test--with-rsvp
-    (let ((msg
-           (mu4e-autotask-test--transformed-msg
-            "SUMMARY:Team meeting\n" "")))
-      (mu4e-autotask-test--accept-records msg)
-      (should mu4e-autotask-test--posted)
-      (should
-       (string-match-p
-        "^\\* Meeting\n:PROPERTIES:$" mu4e-autotask-test--posted)))))
-
-(ert-deftest
-    mu4e-autotask-test-icalendar-no-summary-no-subject-no-title
-    ()
-  "With a blank SUMMARY and a blank Subject the event is titled (no title)."
-  (mu4e-autotask-test--with-rsvp
-    (let* ((file
-            (mu4e-autotask-test--write-transformed-request
-             "SUMMARY:Team meeting\n" ""))
-           (msg
-            `(:path
-              ,file
-              :from ((:email "org@example.com"))
-              :subject ""
-              :flags (seen calendar))))
-      (mu4e-autotask-test--accept-records msg)
-      (should mu4e-autotask-test--posted)
-      (should
-       (string-match-p
-        "^\\* (no title)\n:PROPERTIES:$"
-        mu4e-autotask-test--posted)))))
+  "A missing, empty or blank SUMMARY titles the event after the Subject.
+With an empty or blank Subject as well, the event is titled (no title)."
+  (dolist (summary-line
+           '("" "SUMMARY:\n" "SUMMARY: \n" "SUMMARY:\\\\n\n"))
+    (pcase-dolist (`(,subject . ,title)
+                   '(("Meeting" . "Meeting")
+                     ("" . "(no title)")
+                     (" " . "(no title)")))
+      (ert-info
+       ((mu4e-autotask-test--case-label
+         "SUMMARY line: %S, Subject: %S"
+         summary-line subject))
+       (mu4e-autotask-test--with-rsvp
+         (mu4e-autotask-test--accept-records
+          `(:path
+            ,(mu4e-autotask-test--write-transformed-request
+              "SUMMARY:Team meeting\n" summary-line)
+            :from ((:email "org@example.com"))
+            :subject ,subject
+            :flags (seen calendar)))
+         (should
+          (string-match-p
+           (concat
+            "^\\* " (regexp-quote title) "\n:PROPERTIES:$")
+           mu4e-autotask-test--posted)))))))
 
 (defun mu4e-autotask-test--no-summary-msg (&rest replacements)
   "Return a fake REQUEST message whose event has no SUMMARY.
