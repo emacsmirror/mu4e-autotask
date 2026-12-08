@@ -458,6 +458,7 @@ For org-gcal, return nil if NOERROR is non-nil, else signal `file-missing'."
    ":END:\n"
    ":org-gcal:\n"
    "<2026-06-1[0-9] [0-9:]+-[0-9:]+>\n"
+   "\n"
    "Agenda\n"
    ":END:\n\\'")
   "Anchored regex matching the whole recorded entry of the default fixture.
@@ -1401,6 +1402,18 @@ to a trailing newline; the sanitizer must not leave a blank drawer line."
          (string-match-p
           mu4e-autotask-test--recorded-event-re posted))
         (should-not (string-match-p "\n\n:END:" posted))))))
+
+(ert-deftest
+    mu4e-autotask-test-icalendar-description-leading-blank-line-kept
+    ()
+  "A DESCRIPTION starting with a blank line is recorded with that line.
+org-gcal drops the drawer's timestamp line and up to two newlines after it."
+  (mu4e-autotask-test--with-rsvp
+    (mu4e-autotask-test--accept-records
+     (mu4e-autotask-test--request-msg "\\nAgenda"))
+    (should
+     (string-match-p
+      ">\n\n\nAgenda\n:END:\n\\'" mu4e-autotask-test--posted))))
 
 (ert-deftest
     mu4e-autotask-test-icalendar-description-all-newline-no-blank

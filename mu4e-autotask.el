@@ -952,8 +952,12 @@ captures into, which would take in an entry appended at its end."
           (let ((sanitized
                  (mu4e-autotask--icalendar-sanitize-drawer-text
                   description)))
+            ;; org-gcal drops the timestamp line and up to two newlines
+            ;; after it when posting, expecting the blank line its own
+            ;; writer puts there; without one it drops a leading blank
+            ;; description line.
             (unless (string-empty-p sanitized)
-              (insert sanitized "\n"))))
+              (insert "\n" sanitized "\n"))))
         (insert ":END:\n")
         (org-gcal-post-at-point)))))
 
