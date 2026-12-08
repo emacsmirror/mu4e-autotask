@@ -10,4 +10,5 @@
                                                  (mu4e-autotask-test--with-confirmed-send . 1)
                                                  (mu4e-autotask-test--with-open-capture . 1)
                                                  (mu4e-autotask-test--with-target-file . 1)
-                                                 (cl-defstruct . nil))))))
+                                                 (cl-defstruct . nil)
+                                                 (ert-info . nil))))))
