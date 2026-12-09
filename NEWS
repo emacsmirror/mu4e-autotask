@@ -34,6 +34,12 @@ mu4e-autotask NEWS -- history of user-visible changes
     RSVP has been sent, while an org-capture into the file is open, as
     aborting that capture can delete the entry.
 
+*** An event calendar ID with surrounding blanks is refused
+    A calendar ID from `mu4e-autotask-icalendar-event-target-function'
+    with leading or trailing spaces or tabs was recorded, as Org trims
+    property values.  Such a target is now refused, with a warning
+    after the RSVP has been sent.
+
 ** New Features
 
 *** New action helper `mu4e-autotask-browse-html-url-matching'
@@ -45,6 +51,18 @@ mu4e-autotask NEWS -- history of user-visible changes
     message has no HTML part.
 
 ** Bug Fixes
+
+*** Malformed event targets are refused before anything is written
+    An event target was used as is when it was not a cons of strings,
+    its file name was empty or named a directory or a file that does
+    not open in Org mode, or its calendar ID was empty or had inner
+    whitespace or control characters.  A list in place of a cons left
+    a partial entry in the event file's buffer, a line break in the
+    calendar ID broke the entry's property drawer, and a .txt file got
+    the entry appended before org-gcal failed with
+    "Wrong type argument: stringp, nil".  Such a target from
+    `mu4e-autotask-icalendar-event-target-function' is now refused
+    before anything is written, and the warning names the problem.
 
 *** Blank lines in recorded event titles and locations add no commas
     Each run of line breaks in an invitation's SUMMARY or LOCATION was

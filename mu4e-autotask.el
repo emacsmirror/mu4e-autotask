@@ -118,16 +118,19 @@ meeting organizer, and confirm before sending."
 Called with the mu4e message plist; returns a cons (ORG-FILE . CALENDAR-ID):
 the org-gcal file the event entry is appended to and the Google calendar id
 \(the calendar's email-address form) it is posted to, or nil to skip event
-creation for that message.  The entry is appended to the file's buffer and left
-unsaved there, as org-gcal leaves its own edits.  Recording is refused while an
-org-capture into the file is open, as aborting that capture can delete the
-entry.  When the variable itself is nil, the built-in invitation handler only
-sends the RSVP reply and never records events.  Recording an event requires
-org-gcal, which is loaded on first use and is not a declared package dependency.
-Declined invitations never create events, and the function is not called for
-them.  Accepting, also tentatively, an invitation with a recurrence rule (RRULE)
-signals an error, before the RSVP is sent, if the function returns a target for
-it, as org-gcal cannot create recurring events.
+creation for that message.  ORG-FILE names a file that opens in Org mode, not a
+directory, and CALENDAR-ID is non-empty, without whitespace or control
+characters.  The entry is appended to the file's buffer and left unsaved there,
+as org-gcal leaves its own edits.  Recording is refused, with a warning after
+the RSVP has been sent, for a malformed target and while an org-capture into the
+file is open, as aborting that capture can delete the entry.  When the variable
+itself is nil, the built-in invitation handler only sends the RSVP reply and
+never records events.  Recording an event requires org-gcal, which is loaded on
+first use and is not a declared package dependency.  Declined invitations never
+create events, and the function is not called for them.  Accepting, also
+tentatively, an invitation with a recurrence rule (RRULE) signals an error,
+before the RSVP is sent, if the function returns a target for it, as org-gcal
+cannot create recurring events.
 
 For example:
 
@@ -903,16 +906,50 @@ dependency at fault."
   (unless (mu4e-autotask--icalendar-org-gcal-available-p)
     (user-error "Recording the event requires org-gcal")))
 
+(defun mu4e-autotask--icalendar-event-buffer (org-file)
+  "Return the buffer visiting ORG-FILE, to append an event entry to.
+Signal a `user-error' if ORG-FILE does not open in Org mode, killing the
+buffer if it was visited only for that check."
+  (let* ((existing (buffer-list))
+         (buffer (find-file-noselect org-file)))
+    (unless (with-current-buffer buffer
+              (derived-mode-p 'org-mode))
+      (unless (memq buffer existing)
+        (kill-buffer buffer))
+      (user-error "Event Org file does not open in Org mode: %S"
+                  org-file))
+    buffer))
+
 (defun mu4e-autotask--icalendar-create-org-gcal-event
     (target title time description location)
   "Record a calendar event via org-gcal.
-TARGET is a cons (ORG-FILE . CALENDAR-ID); the entry titled TITLE, located at
-LOCATION, with the org timestamp TIME and body DESCRIPTION is appended to
-ORG-FILE's buffer and posted to the CALENDAR-ID Google calendar.  The buffer
-is left unsaved, as org-gcal leaves its own edits to the entry: saving it
-would also save the user's unrelated edits there.  Signal a `user-error' while
-an org-capture into ORG-FILE is in progress: aborting it deletes the region it
-captures into, which would take in an entry appended at its end."
+TARGET is a cons (ORG-FILE . CALENDAR-ID) of strings: ORG-FILE names a file that
+opens in Org mode, not a directory, and CALENDAR-ID is non-empty, without
+whitespace or control characters.  The entry titled TITLE, located at LOCATION,
+with the org timestamp TIME and body DESCRIPTION is appended to ORG-FILE's
+buffer and posted to the CALENDAR-ID Google calendar.  The buffer is left
+unsaved, as org-gcal leaves its own edits to the entry: saving it would also
+save the user's unrelated edits there.  Signal a `user-error', before writing
+anything, if TARGET is malformed or while an org-capture into ORG-FILE is in
+progress: aborting the capture deletes the region it captures into, which would
+take in an entry appended at its end."
+  (unless (and (consp target)
+               (stringp (car target))
+               (stringp (cdr target)))
+    (user-error
+     "Event target must be a cons of strings (ORG-FILE . CALENDAR-ID): %S"
+     target))
+  (when (or (string-empty-p (car target))
+            (directory-name-p (car target))
+            (file-directory-p (car target)))
+    (user-error
+     "Event Org file must be non-empty and name a file, not a directory: %S"
+     (car target)))
+  (unless (string-match-p "\\`[[:graph:]]+\\'" (cdr target))
+    (user-error (concat
+                 "Event calendar ID must be non-empty, "
+                 "without whitespace or control characters: %S")
+                (cdr target)))
   ;; Load org-gcal before writing: its drawer and property name
   ;; customizations must be in effect for the entry text.
   (mu4e-autotask--icalendar-require-org-gcal)
@@ -926,7 +963,8 @@ captures into, which would take in an entry appended at its end."
     (user-error
      "%s has an org-capture in progress; not recording the event"
      (car target)))
-  (with-current-buffer (find-file-noselect (car target))
+  (with-current-buffer (mu4e-autotask--icalendar-event-buffer
+                        (car target))
     ;; The user may already visit this buffer narrowed and with point
     ;; anywhere; append at the buffer's true end and restore their view.
     ;; The widen must cover `org-gcal-post-at-point', which reads the

@@ -418,6 +418,90 @@ Run them as `mu4e-autotask-test--run-sent-hooks' does."
 The calendar id is the fixture constant cal@example.com."
   (lambda (_msg) (cons org-file "cal@example.com")))
 
+(defun mu4e-autotask-test--malformed-target-row (row)
+  "Return ROW (LABEL TARGET FAULT) with FAULT replaced by its refusal.
+FAULT is `shape', `name' or `id'; the refusal is the message refusing
+TARGET, naming the part at fault."
+  (pcase-let ((`(,label ,target ,fault) row))
+    (list
+     label target
+     (pcase-exhaustive fault
+       ('shape
+        (format (concat
+                 "Event target must be a cons of strings "
+                 "(ORG-FILE . CALENDAR-ID): %S")
+                target))
+       ('name
+        (format (concat
+                 "Event Org file must be non-empty "
+                 "and name a file, not a directory: %S")
+                (car target)))
+       ('id
+        (format (concat
+                 "Event calendar ID must be non-empty, "
+                 "without whitespace or control characters: %S")
+                (cdr target)))))))
+
+(defun mu4e-autotask-test--malformed-targets (file)
+  "Return (LABEL TARGET REFUSAL) rows of malformed event targets.
+Each misuses or replaces the org FILE.  REFUSAL is the message refusing
+TARGET, naming the part at fault."
+  (let ((directory (directory-file-name temporary-file-directory)))
+    (mapcar
+     #'mu4e-autotask-test--malformed-target-row
+     `(("List target" (,file "cal@example.com") shape)
+       ("String target" "cal@example.com" shape)
+       ("Non-string file" (10 . "cal@example.com") shape)
+       ("Empty file" ("" . "cal@example.com") name)
+       ("Directory" (,directory . "cal@example.com") name)
+       ("Directory name of a file"
+        (,(file-name-as-directory file) . "cal@example.com")
+        name)
+       ("Line break in calendar ID"
+        (,file . "cal@example.com\n:END:")
+        id)
+       ("Carriage return in calendar ID"
+        (,file . "cal@example.com\r")
+        id)
+       ("Empty calendar ID" (,file . "") id)
+       ("Blank in calendar ID" (,file . "cal @example.com") id)
+       ("Tab in calendar ID" (,file . "cal\t@example.com") id)
+       ("Leading blank in calendar ID"
+        (,file . " cal@example.com")
+        id)
+       ("Trailing tab in calendar ID"
+        (,file . "cal@example.com\t")
+        id)
+       ("No-break space in calendar ID"
+        (,file . "cal\u00a0@example.com")
+        id)
+       ("NUL in calendar ID" (,file . "cal\0@example.com") id)))))
+
+(defconst mu4e-autotask-test--text-mode-cookie "-*- mode: text -*-\n"
+  "File text that opens in Text mode, whatever the file name.")
+
+(defun mu4e-autotask-test--follow-up-warnings (failure)
+  "Return the warnings shown when the follow-up action fails with FAILURE.
+They are in the form `mu4e-autotask-test--accept-warnings' returns."
+  `((mu4e-autotask
+     ,(concat
+       "Message sent, but the follow-up action failed: " failure)
+     :error)))
+
+(defun mu4e-autotask-test--non-org-warnings (org-file)
+  "Return the warnings shown when recording into non-Org ORG-FILE is refused.
+They are in the form `mu4e-autotask-test--accept-warnings' returns."
+  (mu4e-autotask-test--follow-up-warnings
+   (format "Event Org file does not open in Org mode: %S" org-file)))
+
+(defun mu4e-autotask-test--missing-directory ()
+  "Return the name of a directory that does not exist.
+An empty file name expands to `default-directory'; binding it to this keeps
+the refusal of that name from depending on the directory."
+  (file-name-as-directory
+   (make-temp-name
+    (expand-file-name "missing-" temporary-file-directory))))
+
 (defun mu4e-autotask-test--mm-buffer-p (buffer)
   "Return non-nil if BUFFER is an mm-decode part content buffer."
   (string-prefix-p " *mm*" (buffer-name buffer)))
@@ -1746,6 +1830,66 @@ sent.  Saving would save the user's edits too."
                ,@body)
            (with-current-buffer ,capture
              (org-capture-kill)))))))
+
+(ert-deftest mu4e-autotask-test-icalendar-malformed-target-refused ()
+  "A malformed event target is refused after the send, before any write.
+The refusal surfaces as the follow-up warning naming the part at fault, with
+the target file not visited and nothing posted."
+  (mu4e-autotask-test--with-target-file (msg org-file "")
+    (pcase-dolist (`(,label ,target ,refusal)
+                   (mu4e-autotask-test--malformed-targets org-file))
+      (ert-info
+       (label)
+       (let* ((mu4e-autotask-icalendar-event-target-function
+               (lambda (_msg) target))
+              (warnings
+               (let ((default-directory
+                      (mu4e-autotask-test--missing-directory)))
+                 (mu4e-autotask-test--accept-warnings msg))))
+         (should
+          (equal
+           warnings (mu4e-autotask-test--follow-up-warnings refusal)))
+         (should-not (find-buffer-visiting org-file))
+         (should-not mu4e-autotask-test--posted))))))
+
+(ert-deftest mu4e-autotask-test-icalendar-non-org-file-refused ()
+  "Recording refuses a target file that does not open in Org mode.
+The refusal surfaces as the follow-up warning, with no buffer left visiting
+the file, the file unchanged and nothing posted."
+  (mu4e-autotask-test--with-target-file
+      (msg org-file mu4e-autotask-test--text-mode-cookie)
+    (should
+     (equal
+      (mu4e-autotask-test--accept-warnings msg)
+      (mu4e-autotask-test--non-org-warnings org-file)))
+    (should-not (find-buffer-visiting org-file))
+    (should
+     (equal
+      (with-temp-buffer
+        (insert-file-contents org-file)
+        (buffer-string))
+      mu4e-autotask-test--text-mode-cookie))
+    (should-not mu4e-autotask-test--posted)))
+
+(ert-deftest
+    mu4e-autotask-test-icalendar-non-org-file-keeps-open-buffer
+    ()
+  "Refusing a non-Org target file keeps a buffer the user already had open.
+Nothing is written to that buffer or posted."
+  (mu4e-autotask-test--with-target-file
+      (msg org-file mu4e-autotask-test--text-mode-cookie)
+    (let ((buffer (find-file-noselect org-file)))
+      (should
+       (equal
+        (mu4e-autotask-test--accept-warnings msg)
+        (mu4e-autotask-test--non-org-warnings org-file)))
+      (should (buffer-live-p buffer))
+      (should (eq (find-buffer-visiting org-file) buffer))
+      (should
+       (equal
+        (mu4e-autotask-test--whole-text buffer)
+        mu4e-autotask-test--text-mode-cookie))
+      (should-not mu4e-autotask-test--posted))))
 
 (ert-deftest mu4e-autotask-test-icalendar-event-refused-during-capture
     ()
