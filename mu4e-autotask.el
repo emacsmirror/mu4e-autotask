@@ -130,7 +130,10 @@ first use and is not a declared package dependency.  Declined invitations never
 create events, and the function is not called for them.  Accepting, also
 tentatively, an invitation with a recurrence rule (RRULE) signals an error,
 before the RSVP is sent, if the function returns a target for it, as org-gcal
-cannot create recurring events.
+cannot create recurring events.  So does accepting one whose text Emacs or Org
+would read as settings for the whole event file, or text like it: a description
+line whose first non-blank characters are \"#+\"; \"Local Variables:\" in any
+letter case in the title, location or description; or \"-*-\" in the title.
 
 For example:
 
@@ -890,6 +893,24 @@ star with org-gcal's ✱ convention, which its drawer reader converts back to
                              "\n")))
              "\n"))
 
+(defun mu4e-autotask--file-setting-text-p (title location description)
+  "Return non-nil if event text resembles Emacs or Org file settings.
+TITLE, LOCATION and DESCRIPTION are the text an event's Org entry is written
+from; LOCATION and DESCRIPTION may be nil.  Org reads some keyword lines, such
+as \"#+ARCHIVE:\" and \"#+PROPERTY:\", anywhere in a file as settings for the
+whole file; any DESCRIPTION line whose first non-blank characters are \"#+\"
+counts.  Emacs reads file-local variables from \"Local Variables:\", in any
+letter case and after any prefix, near the end of a file, and from \"-*-\" on
+its first line, which the heading made from TITLE is in an empty file.  The
+heading and the location property line cannot start with \"#+\"."
+  (let ((case-fold-search t))
+    (or (string-search "-*-" title)
+        (and description (string-match-p "^[ \t]*#\\+" description))
+        (seq-some
+         (apply-partially #'string-match-p
+                          "Local Variables:")
+         (delq nil (list title location description))))))
+
 (defun mu4e-autotask--icalendar-org-gcal-available-p ()
   "Return non-nil when org-gcal can be used to record an event.
 Load it on demand, letting a load failure propagate: NOERROR covers org-gcal
@@ -1052,6 +1073,9 @@ take in an entry appended at its end."
               ;; the first occurrence.
               ((gnus-icalendar-event:recurring-p event)
                "Cannot record a recurring event with org-gcal")
+              ((mu4e-autotask--file-setting-text-p
+                title location description)
+               "Event text must not set file-wide settings")
               ((not (mu4e-autotask--icalendar-org-gcal-available-p))
                "Recording the event requires org-gcal")))))
         ;; An RSVP must not go out only for the recording to fail.  But the

@@ -24,6 +24,22 @@ mu4e-autotask NEWS -- history of user-visible changes
     `mu4e-autotask-icalendar-event-target-function' returns a target
     for it.  Declining it still sends the RSVP.
 
+*** Accepting an invitation with file-setting text to record is refused
+    An invitation's title, location and description were written into
+    the event file as is, though Emacs and Org read some text in a
+    file as settings for the whole file.  A description line such as
+    #+ARCHIVE: or #+PROPERTY: ARCHIVE made archiving any entry in the
+    file write it to the file the invitation named.  Local Variables:
+    in any letter case in any of the three, near the end of the file,
+    or -*- in a title that became the first line of an empty file,
+    could open the file in another mode or change its Org settings on
+    its next visit.  Accepting an invitation with any of this text,
+    with -*- anywhere in the title, or with any description line whose
+    first non-blank characters are #+, now signals an error before the
+    RSVP is sent, as for a recurring one, if
+    `mu4e-autotask-icalendar-event-target-function' returns a target
+    for it.  Declining it still sends the RSVP.
+
 *** Recording an event leaves the event file unsaved
     Recording an event saved the event file, and was refused when a
     buffer visiting it had unsaved changes.  org-gcal edits the entry

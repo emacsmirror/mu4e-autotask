@@ -210,12 +210,13 @@ cleanup."
         regexp rep (mu4e-autotask-test--invite-ics "REQUEST"))))
     file))
 
-(defun mu4e-autotask-test--invite-msg (file)
-  "Return a calendar-flagged fake mu4e message plist for FILE."
+(defun mu4e-autotask-test--invite-msg (file &optional subject)
+  "Return a calendar-flagged fake mu4e message plist for FILE.
+SUBJECT is its Subject, Meeting if nil."
   `(:path
     ,file
     :from ((:email "org@example.com"))
-    :subject "Meeting"
+    :subject ,(or subject "Meeting")
     :flags (seen calendar)))
 
 (defun mu4e-autotask-test--request-msg
@@ -655,6 +656,26 @@ around the dispatch, then return the message
   (mu4e-autotask-test--invite-msg
    (mu4e-autotask-test--write-transformed-request regexp rep)))
 
+(defun mu4e-autotask-test--no-summary-msg
+    (&optional subject &rest replacements)
+  "Return a fake REQUEST message with Subject SUBJECT and no SUMMARY.
+SUBJECT is Meeting if nil.  The SUMMARY line is removed first; then each of
+REPLACEMENTS, a (FROM . TO) pair, is applied in order to the iCalendar text with
+`string-replace', so a pair can put back a SUMMARY line without a value."
+  (let ((ics
+         (string-replace
+          "SUMMARY:Team meeting\n"
+          ""
+          (mu4e-autotask-test--invite-ics "REQUEST"))))
+    (dolist (replacement replacements)
+      (setq ics
+            (string-replace (car replacement) (cdr replacement) ics)))
+    (mu4e-autotask-test--raw-invite-msg
+     (concat
+      (format mu4e-autotask-test--invite-headers-format "REQUEST")
+      ics)
+     subject)))
+
 (defun mu4e-autotask-test--recurring-msg ()
   "Return a fake REQUEST message for an event repeating weekly on Thu and Fri.
 Thursday is the weekday of the DTSTART in `mu4e-autotask-test--invite-ics', so
@@ -674,12 +695,13 @@ With REPLY-TO, include it as the message's Reply-To address."
       :subject "Meeting"
       :flags (seen calendar))))
 
-(defun mu4e-autotask-test--raw-invite-msg (body)
-  "Write BODY as a calendar-flagged message file and return its fake message."
+(defun mu4e-autotask-test--raw-invite-msg (body &optional subject)
+  "Write BODY as a calendar-flagged message file and return its fake message.
+SUBJECT is its Subject, Meeting if nil."
   (let ((file (mu4e-autotask-test--temp-file)))
     (with-temp-file file
       (insert body))
-    (mu4e-autotask-test--invite-msg file)))
+    (mu4e-autotask-test--invite-msg file subject)))
 
 (defun mu4e-autotask-test--whole-text (buffer)
   "Return the text of BUFFER, whatever its narrowing."
@@ -1218,20 +1240,59 @@ Skipped once org-gcal is loaded, as `require' would then not load the fake."
               mu4e-autotask-test--posted))))
       (delete-directory dir t))))
 
+(defconst mu4e-autotask-test--unrecordable-invitations
+  '(("Recurring"
+     "Cannot record a recurring event with org-gcal"
+     mu4e-autotask-test--recurring-msg)
+    ("File-setting text"
+     "Event text must not set file-wide settings"
+     mu4e-autotask-test--request-msg
+     "#+ARCHIVE: /tmp/x::"))
+  "Rows (LABEL REFUSAL MAKE-MSG . ARGS) of invitations whose events are refused.
+REFUSAL is the message refusing to record the event.  MAKE-MSG applied to ARGS
+returns the fake message.")
+
+(defun mu4e-autotask-test--should-refuse-recording (msg refusal)
+  "Assert accepting MSG, also tentatively, with a target signals REFUSAL first.
+The error must come before sending, the target function must be called once
+for each answer, and nothing posted.  Call it inside
+`mu4e-autotask-test--with-rsvp', where MSG is made."
+  (let ((mu4e-autotask-icalendar-event-target-function
+         #'mu4e-autotask-test--nonexistent-target))
+    (dolist (choose
+             '(mu4e-autotask-test--choose-accept
+               mu4e-autotask-test--choose-tentative))
+      (ert-info
+       ((symbol-name choose))
+       (let ((mu4e-autotask-test--target-calls 0))
+         (should
+          (equal
+           (should-error
+            (mu4e-autotask-test--dispatch-rsvp
+             msg choose #'mu4e-autotask-test--send-running-hooks)
+            :type 'user-error)
+           `(user-error ,refusal)))
+         (should-not mu4e-autotask-test--sent)
+         (should (equal mu4e-autotask-test--target-calls 1))
+         (should-not mu4e-autotask-test--posted))))))
+
 (ert-deftest mu4e-autotask-test-icalendar-decline-sends-without-event
     ()
   "Declining sends the RSVP but records no event despite a target function.
-This holds for a recurring invitation too, whose acceptance is refused."
-  (dolist (make-msg
-           '(mu4e-autotask-test--request-msg
-             mu4e-autotask-test--recurring-msg))
+This holds for invitations whose acceptance is refused too."
+  (pcase-dolist (`(,label ,_ ,make-msg . ,args)
+                 (cons
+                  '("One-off"
+                    nil
+                    mu4e-autotask-test--request-msg)
+                  mu4e-autotask-test--unrecordable-invitations))
     (ert-info
-     ((symbol-name make-msg))
+     (label)
      (mu4e-autotask-test--with-rsvp
        (let ((mu4e-autotask-icalendar-event-target-function
               #'mu4e-autotask-test--nonexistent-target))
          (mu4e-autotask-test--dispatch-rsvp
-          (funcall make-msg)
+          (apply make-msg args)
           #'mu4e-autotask-test--choose-decline
           #'mu4e-autotask-test--send-running-hooks)
          (should mu4e-autotask-test--sent)
@@ -1242,58 +1303,54 @@ This holds for a recurring invitation too, whose acceptance is refused."
             (string-match-p
              "PARTSTAT=DECLINED" (buffer-string)))))))))
 
-(ert-deftest mu4e-autotask-test-icalendar-recurring-accept-refused ()
-  "Accepting, also tentatively, a recurring invitation to record is refused.
-The error is signaled before sending, as org-gcal cannot create recurring
-events.  The event target function is called once, to find whether the event
-would be recorded."
-  (dolist (choose
-           '(mu4e-autotask-test--choose-accept
-             mu4e-autotask-test--choose-tentative))
-    (ert-info
-     ((symbol-name choose))
-     (mu4e-autotask-test--with-rsvp
-       (let ((mu4e-autotask-icalendar-event-target-function
-              #'mu4e-autotask-test--nonexistent-target))
-         (should
-          (equal
-           (should-error
-            (mu4e-autotask-test--dispatch-rsvp
-             (mu4e-autotask-test--recurring-msg)
-             choose
-             #'mu4e-autotask-test--send-running-hooks)
-            :type 'user-error)
-           '(user-error
-             "Cannot record a recurring event with org-gcal")))
-         (should-not mu4e-autotask-test--sent)
-         (should (equal mu4e-autotask-test--target-calls 1))
-         (should-not mu4e-autotask-test--posted))))))
-
-(ert-deftest mu4e-autotask-test-icalendar-recurring-target-nil-sends
+(ert-deftest mu4e-autotask-test-icalendar-unrecordable-accept-refused
     ()
-  "Accepting a recurring invitation sends if the target function returns nil.
-No event would be recorded, so there is nothing to refuse.  The target function
-is called once."
-  (mu4e-autotask-test--with-rsvp
-    (let ((mu4e-autotask-icalendar-event-target-function
-           #'mu4e-autotask-test--nil-target))
-      (mu4e-autotask-test--dispatch-rsvp
-       (mu4e-autotask-test--recurring-msg)
-       #'mu4e-autotask-test--choose-accept
-       #'mu4e-autotask-test--send-running-hooks)
-      (should mu4e-autotask-test--sent)
-      (should (equal mu4e-autotask-test--target-calls 1)))))
+  "Accepting an invitation whose event is refused signals an error first.
+So does a tentative answer.  The error comes before the RSVP is sent, once the
+event target function returns a target: org-gcal cannot create recurring
+events, and some text must not be written into the event file."
+  (pcase-dolist (`(,label ,refusal ,make-msg . ,args)
+                 mu4e-autotask-test--unrecordable-invitations)
+    (ert-info
+     (label)
+     (mu4e-autotask-test--with-rsvp
+       (mu4e-autotask-test--should-refuse-recording
+        (apply make-msg args) refusal)))))
 
 (ert-deftest
-    mu4e-autotask-test-icalendar-recurring-without-target-sends
+    mu4e-autotask-test-icalendar-unrecordable-target-nil-sends
     ()
-  "Without an event target function, accepting a recurring invitation sends."
-  (mu4e-autotask-test--with-rsvp
-    (mu4e-autotask-test--dispatch-rsvp
-     (mu4e-autotask-test--recurring-msg)
-     #'mu4e-autotask-test--choose-accept
-     #'mu4e-autotask-test--send-running-hooks)
-    (should mu4e-autotask-test--sent)))
+  "Accepting an invitation whose event is refused sends if no target is found.
+With the target function returning nil, no event would be recorded, so there
+is nothing to refuse.  The target function is called once."
+  (pcase-dolist (`(,label ,_ ,make-msg . ,args)
+                 mu4e-autotask-test--unrecordable-invitations)
+    (ert-info
+     (label)
+     (mu4e-autotask-test--with-rsvp
+       (let ((mu4e-autotask-icalendar-event-target-function
+              #'mu4e-autotask-test--nil-target))
+         (mu4e-autotask-test--dispatch-rsvp
+          (apply make-msg args)
+          #'mu4e-autotask-test--choose-accept
+          #'mu4e-autotask-test--send-running-hooks)
+         (should mu4e-autotask-test--sent)
+         (should (equal mu4e-autotask-test--target-calls 1)))))))
+
+(ert-deftest
+    mu4e-autotask-test-icalendar-unrecordable-without-target-sends
+    ()
+  "Without an event target, an invitation whose event is refused is answered."
+  (pcase-dolist (`(,label ,_ ,make-msg . ,args)
+                 mu4e-autotask-test--unrecordable-invitations)
+    (ert-info
+     (label)
+     (mu4e-autotask-test--with-rsvp
+       (mu4e-autotask-test--dispatch-rsvp
+        (apply make-msg args)
+        #'mu4e-autotask-test--choose-accept
+        #'mu4e-autotask-test--send-running-hooks)
+       (should mu4e-autotask-test--sent)))))
 
 (ert-deftest mu4e-autotask-test-icalendar-rule-takes-precedence ()
   "A matching user rule wins over the built-in handler on a flagged message."
@@ -1682,7 +1739,7 @@ The Subject's lines are trimmed of blanks and joined with \", \", empty
 ones dropped.  With an empty or blank Subject as well, the event is
 titled (no title)."
   (dolist (summary-line
-           '("" "SUMMARY:\n" "SUMMARY: \n" "SUMMARY:\\\\n\n"))
+           '("" "SUMMARY:\n" "SUMMARY: \n" "SUMMARY:\\n\n"))
     (pcase-dolist (`(,subject . ,title)
                    '(("Meeting" . "Meeting")
                      (" Meeting " . "Meeting")
@@ -1696,34 +1753,14 @@ titled (no title)."
          summary-line subject))
        (mu4e-autotask-test--with-rsvp
          (mu4e-autotask-test--accept-records
-          `(:path
-            ,(mu4e-autotask-test--write-transformed-request
-              "SUMMARY:Team meeting\n" summary-line)
-            :from ((:email "org@example.com"))
-            :subject ,subject
-            :flags (seen calendar)))
+          (mu4e-autotask-test--no-summary-msg
+           subject
+           (cons "LOCATION:" (concat summary-line "LOCATION:"))))
          (should
           (string-match-p
            (concat
             "^\\* " (regexp-quote title) "\n:PROPERTIES:$")
            mu4e-autotask-test--posted)))))))
-
-(defun mu4e-autotask-test--no-summary-msg (&rest replacements)
-  "Return a fake REQUEST message whose event has no SUMMARY.
-Each of REPLACEMENTS is a (FROM . TO) pair applied in order to the
-iCalendar text with `string-replace'."
-  (let ((ics
-         (string-replace
-          "SUMMARY:Team meeting\n"
-          ""
-          (mu4e-autotask-test--invite-ics "REQUEST"))))
-    (dolist (replacement replacements)
-      (setq ics
-            (string-replace (car replacement) (cdr replacement) ics)))
-    (mu4e-autotask-test--raw-invite-msg
-     (concat
-      (format mu4e-autotask-test--invite-headers-format "REQUEST")
-      ics))))
 
 (defun mu4e-autotask-test--should-reply-without-summary (msg)
   "Accept MSG and assert that the reply accepts and carries no SUMMARY."
@@ -1750,7 +1787,7 @@ accepts such an invitation."
   (mu4e-autotask-test--with-rsvp
     (mu4e-autotask-test--should-reply-without-summary
      (mu4e-autotask-test--no-summary-msg
-      '("\n" . "\r\n") '("PRODID:Test\r\n" . "PRODID:Test\n")))))
+      nil '("\n" . "\r\n") '("PRODID:Test\r\n" . "PRODID:Test\n")))))
 
 (ert-deftest
     mu4e-autotask-test-icalendar-no-summary-reply-lowercase-component
@@ -1762,7 +1799,8 @@ lowercase component name."
   (mu4e-autotask-test--with-rsvp
     (let ((case-fold-search nil))
       (mu4e-autotask-test--should-reply-without-summary
-       (mu4e-autotask-test--no-summary-msg '("VEVENT" . "vevent"))))))
+       (mu4e-autotask-test--no-summary-msg
+        nil '("VEVENT" . "vevent"))))))
 
 (ert-deftest
     mu4e-autotask-test-icalendar-event-respects-narrowed-buffer
@@ -1886,6 +1924,102 @@ Nothing is written to that buffer or posted."
         (mu4e-autotask-test--whole-text buffer)
         mu4e-autotask-test--text-mode-cookie))
       (should-not mu4e-autotask-test--posted))))
+
+(ert-deftest mu4e-autotask-test-icalendar-file-setting-text-refused ()
+  "Accepting an invitation with text like file settings is refused.
+Org applies keyword lines such as \"#+ARCHIVE:\" to the whole file, so any
+description line whose first non-blank characters are \"#+\" is refused.  So
+is text like Emacs file-local variables: \"Local Variables:\" in any letter
+case in the title, location or description, and \"-*-\" in the title, also
+when taken from the Subject.  As for a recurring invitation, the error comes
+before the RSVP is sent.  This holds with case folding off."
+  (pcase-dolist
+      (`(,label ,make-msg . ,args)
+       '(("Archive keyword on the first line"
+          mu4e-autotask-test--request-msg
+          "#+ARCHIVE: /tmp/x::\\nNotes")
+         ("Indented lowercase property"
+          mu4e-autotask-test--request-msg
+          "Agenda\\n  #+property: ARCHIVE /tmp/x::")
+         ;; Emacs 31's iCalendar parser drops the text up to a
+         ;; tab, so only older versions pass the tab through.
+         ("Tab-indented keyword"
+          mu4e-autotask-test--request-msg
+          "Agenda\\n\t#+ARCHIVE: /tmp/x::")
+         ("Block keyword line"
+          mu4e-autotask-test--request-msg
+          "Agenda\\n#+begin_quote")
+         ("Local variables block with prefix and suffix"
+          mu4e-autotask-test--request-msg
+          "/* Local Variables: */\\n/* mode: text */")
+         ("Lowercase block the drawer end closes"
+          mu4e-autotask-test--request-msg
+          "Agenda\\n:local variables:\\n:mode: text")
+         ("Local variables title"
+          mu4e-autotask-test--transformed-msg
+          "SUMMARY:Team meeting"
+          "SUMMARY:Local Variables:")
+         ("Lowercase local variables location line"
+          mu4e-autotask-test--transformed-msg
+          "LOCATION:Room 5"
+          "LOCATION:Room 5\\\\nlocal variables:")
+         ("File variables title"
+          mu4e-autotask-test--transformed-msg
+          "SUMMARY:Team meeting"
+          "SUMMARY:Sync -*- mode: text -*-")
+         ("Lone file variables marker title"
+          mu4e-autotask-test--transformed-msg
+          "SUMMARY:Team meeting"
+          "SUMMARY:Sync -*- weekly")
+         ("File variables Subject"
+          mu4e-autotask-test--no-summary-msg
+          "Sync -*- mode: text -*-")))
+    (ert-info
+     (label)
+     (mu4e-autotask-test--with-rsvp
+       (let ((case-fold-search nil))
+         (mu4e-autotask-test--should-refuse-recording
+          (apply make-msg args)
+          "Event text must not set file-wide settings"))))))
+
+(ert-deftest
+    mu4e-autotask-test-icalendar-file-setting-boundaries-recorded
+    ()
+  "Text that sets nothing where the entry puts it is recorded.
+Such are \"#+\" after other text on a description line or starting the
+title or location, and \"-*-\" in the location or description.  The line
+written from that text is posted."
+  (pcase-dolist (`(,label ,line ,make-msg . ,args)
+                 '(("Inline keyword description"
+                    "Agenda: see #+ARCHIVE: docs"
+                    mu4e-autotask-test--request-msg
+                    "Agenda: see #+ARCHIVE: docs")
+                   ("File variables description"
+                    "Sync -*- mode: text -*-"
+                    mu4e-autotask-test--request-msg
+                    "Sync -*- mode: text -*-")
+                   ("File variables location"
+                    ":LOCATION: Room 5 -*- mode: text -*-"
+                    mu4e-autotask-test--transformed-msg
+                    "LOCATION:Room 5"
+                    "LOCATION:Room 5 -*- mode: text -*-")
+                   ("Keyword location"
+                    ":LOCATION: #+ARCHIVE: x"
+                    mu4e-autotask-test--transformed-msg
+                    "LOCATION:Room 5"
+                    "LOCATION:#+ARCHIVE: x")
+                   ("Keyword title"
+                    "* #+ARCHIVE: x"
+                    mu4e-autotask-test--transformed-msg
+                    "SUMMARY:Team meeting"
+                    "SUMMARY:#+ARCHIVE: x")))
+    (ert-info
+     (label)
+     (mu4e-autotask-test--with-rsvp
+       (mu4e-autotask-test--accept-records (apply make-msg args))
+       (should
+        (member
+         line (split-string mu4e-autotask-test--posted "\n")))))))
 
 (ert-deftest mu4e-autotask-test-icalendar-event-refused-during-capture
     ()
