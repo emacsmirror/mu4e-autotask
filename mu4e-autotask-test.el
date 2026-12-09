@@ -234,8 +234,10 @@ DESCRIPTION and OMIT-ORGANIZER are passed on to
 (defun mu4e-autotask-test--make-draft (to)
   "Create a `message-mode' draft buffer addressed to TO and leave it current.
 Return the buffer.  Mirrors the real `mu4e-compose-reply-to', which leaves a
-new draft buffer current."
+new draft buffer current.
+The buffer is recorded in `mu4e-autotask-test--buffers' for cleanup."
   (let ((buf (generate-new-buffer " *draft*")))
+    (push buf mu4e-autotask-test--buffers)
     (set-buffer buf)
     (insert
      "To: "
@@ -250,14 +252,10 @@ new draft buffer current."
 (defvar mu4e-autotask-test--draft-to nil
   "Address passed to `mu4e-autotask-test--reply-to', or nil if it never ran.")
 
-(defvar mu4e-autotask-test--draft-buffer nil
-  "Draft buffer created by `mu4e-autotask-test--reply-to', killed on cleanup.")
-
 (defun mu4e-autotask-test--reply-to (to)
   "Stand-in for `mu4e-compose-reply-to': create and record a draft to TO."
-  (setq
-   mu4e-autotask-test--draft-to to
-   mu4e-autotask-test--draft-buffer (mu4e-autotask-test--make-draft to)))
+  (setq mu4e-autotask-test--draft-to to)
+  (mu4e-autotask-test--make-draft to))
 
 (defvar mu4e-autotask-test--prompted nil
   "Non-nil once a `mu4e-autotask-test--choose-' RSVP prompt stand-in ran.")
@@ -593,13 +591,12 @@ variable `user-full-name' non-empty, which the RSVP flow requires, and the
 org-gcal drawer and property names to their org-gcal defaults.  Makes
 `require' treat org-gcal as not installed, so tests stub
 `org-gcal-post-at-point' without an installed org-gcal loading over the stub.
-On exit kills the recorded draft buffer and any per-RSVP reply buffers, and
+On exit kills every draft buffer and any per-RSVP reply buffers, and
 deletes the files in `mu4e-autotask-test--files' along with any buffers
 visiting them, unsaved changes discarded."
   (declare (indent 0) (debug t))
   `(let
        ((mu4e-autotask-test--draft-to nil)
-        (mu4e-autotask-test--draft-buffer nil)
         (mu4e-autotask-test--files nil)
         (mu4e-autotask-test--prompted nil)
         (mu4e-autotask-test--sent nil)
@@ -624,9 +621,8 @@ visiting them, unsaved changes discarded."
                     (apply-partially
                      #'mu4e-autotask-test--require-without-org-gcal
                      (symbol-function 'require))))
-           ,@body)
-       (when (buffer-live-p mu4e-autotask-test--draft-buffer)
-         (kill-buffer mu4e-autotask-test--draft-buffer))
+           (mu4e-autotask-test--with-cleanup
+             ,@body))
        (dolist (buf (buffer-list))
          (when (mu4e-autotask-test--rsvp-reply-buffer-p buf)
            (kill-buffer buf)))
@@ -1995,23 +1991,19 @@ failed or quit send) would mail the next invitation's reply instead."
       ;; The send stand-in does nothing: draft A stays pending.
       (mu4e-autotask-test--dispatch-rsvp
        msg-a #'mu4e-autotask-test--choose-accept #'ignore)
-      (let
-          ((draft-a mu4e-autotask-test--draft-buffer)
-           ;; Only one reply buffer exists after the first dispatch (the
-           ;; `#'ignore' send left draft A pending); grab it directly
-           ;; rather than parsing the draft's mml attachment markup.
-           (reply-buffer-a (mu4e-autotask-test--reply-buffer)))
-        (unwind-protect
-            (let ((msg-b
-                   (mu4e-autotask-test--invite-msg
-                    (mu4e-autotask-test--write-transformed-request
-                     "UID:test-uid-1" "UID:test-uid-2"))))
-              (mu4e-autotask-test--dispatch-rsvp
-               msg-b #'mu4e-autotask-test--choose-accept #'ignore)
-              (with-current-buffer reply-buffer-a
-                (should
-                 (string-match-p "UID:test-uid-1" (buffer-string)))))
-          (kill-buffer draft-a))))))
+      ;; Only one reply buffer exists after the first dispatch (the
+      ;; `#'ignore' send left draft A pending); grab it directly rather
+      ;; than parsing the draft's mml attachment markup.
+      (let ((reply-buffer-a (mu4e-autotask-test--reply-buffer))
+            (msg-b
+             (mu4e-autotask-test--invite-msg
+              (mu4e-autotask-test--write-transformed-request
+               "UID:test-uid-1" "UID:test-uid-2"))))
+        (mu4e-autotask-test--dispatch-rsvp
+         msg-b #'mu4e-autotask-test--choose-accept #'ignore)
+        (with-current-buffer reply-buffer-a
+          (should
+           (string-match-p "UID:test-uid-1" (buffer-string))))))))
 
 (defun mu4e-autotask-test--reply-to-finished (to)
   "Stand-in for `mu4e-compose-reply-to' that finishes the draft as mu4e does.
@@ -2951,8 +2943,7 @@ Record the context's name and `message-signature' and the folders in
          message-signature
          (mu4e-get-sent-folder)
          (mu4e-get-drafts-folder)))
-  (push
-   (mu4e-autotask-test--make-draft to) mu4e-autotask-test--buffers))
+  (mu4e-autotask-test--make-draft to))
 
 (defvar mu4e-autotask-test--send-contexts nil
   "The `mu4e-contexts' a send stand-in saw, or nil before it ran.")
@@ -3026,7 +3017,6 @@ Leave current a new draft to TO with SUBJECT and a signature, finished as
   (message-replace-header "Subject" subject)
   (goto-char (point-max))
   (insert "\n-- \nSIG\n")
-  (push (current-buffer) mu4e-autotask-test--buffers)
   (mu4e-autotask-test--finish-draft))
 
 (defun mu4e-autotask-test--send-template-mml (body attachments)
