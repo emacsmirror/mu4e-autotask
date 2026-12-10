@@ -99,7 +99,9 @@ cannot create recurring events.  So does accepting one whose text Emacs or Org
 would read as settings for the whole event file, or text like it: a description
 line whose first non-blank characters are =#+= (such as =#+ARCHIVE:=);
 =Local Variables:= in any letter case in the title, location or description; or
-=-*-= in the title.  Declining such invitations still sends the RSVP.  The event
+=-*-= in the title.  So does accepting one whose title, location or description
+holds =%%(=, which Org's agenda can evaluate as a diary sexp, running its Lisp
+without asking.  Declining such invitations still sends the RSVP.  The event
 entry is titled after the invitation's =SUMMARY=, falling back to the message
 subject, or to =(no title)= if both are blank.  The entry is appended to the
 file's buffer and left unsaved there, as org-gcal leaves its own edits.

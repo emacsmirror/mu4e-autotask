@@ -133,7 +133,9 @@ before the RSVP is sent, if the function returns a target for it, as org-gcal
 cannot create recurring events.  So does accepting one whose text Emacs or Org
 would read as settings for the whole event file, or text like it: a description
 line whose first non-blank characters are \"#+\"; \"Local Variables:\" in any
-letter case in the title, location or description; or \"-*-\" in the title.
+letter case in the title, location or description; or \"-*-\" in the title.  So
+does accepting one whose title, location or description holds \"%%(\", which
+Org's agenda can evaluate as a diary sexp, running its Lisp without asking.
 
 For example:
 
@@ -911,6 +913,16 @@ heading and the location property line cannot start with \"#+\"."
                           "Local Variables:")
          (delq nil (list title location description))))))
 
+(defun mu4e-autotask--diary-sexp-text-p (title location description)
+  "Return non-nil if event text holds an Org diary sexp.
+TITLE, LOCATION and DESCRIPTION are the text an event's Org entry is written
+from; LOCATION and DESCRIPTION may be nil.  Org's agenda evaluates a line
+starting with \"%%(\" or \"&%%(\", and a \"<%%(...)>\" timestamp anywhere in an
+entry, as Lisp without asking.  Any \"%%(\" counts, wherever it is."
+  (seq-some
+   (apply-partially #'string-search "%%(")
+   (delq nil (list title location description))))
+
 (defun mu4e-autotask--icalendar-org-gcal-available-p ()
   "Return non-nil when org-gcal can be used to record an event.
 Load it on demand, letting a load failure propagate: NOERROR covers org-gcal
@@ -1076,6 +1088,9 @@ take in an entry appended at its end."
               ((mu4e-autotask--file-setting-text-p
                 title location description)
                "Event text must not set file-wide settings")
+              ((mu4e-autotask--diary-sexp-text-p
+                title location description)
+               "Event text must not hold an Org diary sexp")
               ((not (mu4e-autotask--icalendar-org-gcal-available-p))
                "Recording the event requires org-gcal")))))
         ;; An RSVP must not go out only for the recording to fail.  But the

@@ -40,6 +40,18 @@ mu4e-autotask NEWS -- history of user-visible changes
     `mu4e-autotask-icalendar-event-target-function' returns a target
     for it.  Declining it still sends the RSVP.
 
+*** Accepting an invitation with a diary sexp to record is refused
+    An invitation's title, location and description were written into
+    the event file as is, and Org's agenda evaluates a diary sexp
+    there without asking: a line starting with %%( or &%%(, or a
+    <%%(...)> timestamp anywhere in the entry.  Accepting an
+    invitation could therefore run Lisp its sender wrote the next time
+    the agenda was built.  Accepting an invitation whose title,
+    location or description holds %%( now signals an error before the
+    RSVP is sent, as for one with file-setting text, if
+    `mu4e-autotask-icalendar-event-target-function' returns a target
+    for it.  Declining it still sends the RSVP.
+
 *** Recording an event leaves the event file unsaved
     Recording an event saved the event file, and was refused when a
     buffer visiting it had unsaved changes.  org-gcal edits the entry

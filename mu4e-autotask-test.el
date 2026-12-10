@@ -1247,7 +1247,11 @@ Skipped once org-gcal is loaded, as `require' would then not load the fake."
     ("File-setting text"
      "Event text must not set file-wide settings"
      mu4e-autotask-test--request-msg
-     "#+ARCHIVE: /tmp/x::"))
+     "#+ARCHIVE: /tmp/x::")
+    ("Diary sexp text"
+     "Event text must not hold an Org diary sexp"
+     mu4e-autotask-test--request-msg
+     "Agenda: see <%%(ignore)>"))
   "Rows (LABEL REFUSAL MAKE-MSG . ARGS) of invitations whose events are refused.
 REFUSAL is the message refusing to record the event.  MAKE-MSG applied to ARGS
 returns the fake message.")
@@ -1925,72 +1929,100 @@ Nothing is written to that buffer or posted."
         mu4e-autotask-test--text-mode-cookie))
       (should-not mu4e-autotask-test--posted))))
 
-(ert-deftest mu4e-autotask-test-icalendar-file-setting-text-refused ()
-  "Accepting an invitation with text like file settings is refused.
+(ert-deftest mu4e-autotask-test-icalendar-unsafe-text-refused ()
+  "Accepting an invitation with text unsafe to record is refused.
 Org applies keyword lines such as \"#+ARCHIVE:\" to the whole file, so any
-description line whose first non-blank characters are \"#+\" is refused.  So
-is text like Emacs file-local variables: \"Local Variables:\" in any letter
-case in the title, location or description, and \"-*-\" in the title, also
-when taken from the Subject.  As for a recurring invitation, the error comes
-before the RSVP is sent.  This holds with case folding off."
+description line whose first non-blank characters are \"#+\" is refused.  So is
+text like Emacs file-local variables: \"Local Variables:\" in any letter case in
+the title, location or description, and \"-*-\" in the title, also when taken
+from the Subject.  Org's agenda can evaluate \"%%(\" as a diary sexp in any of
+these.  As for a recurring invitation, the error comes before the RSVP is sent.
+This holds with case folding off."
   (pcase-dolist
-      (`(,label ,make-msg . ,args)
-       '(("Archive keyword on the first line"
-          mu4e-autotask-test--request-msg
-          "#+ARCHIVE: /tmp/x::\\nNotes")
-         ("Indented lowercase property"
-          mu4e-autotask-test--request-msg
-          "Agenda\\n  #+property: ARCHIVE /tmp/x::")
-         ;; Emacs 31's iCalendar parser drops the text up to a
-         ;; tab, so only older versions pass the tab through.
-         ("Tab-indented keyword"
-          mu4e-autotask-test--request-msg
-          "Agenda\\n\t#+ARCHIVE: /tmp/x::")
-         ("Block keyword line"
-          mu4e-autotask-test--request-msg
-          "Agenda\\n#+begin_quote")
-         ("Local variables block with prefix and suffix"
-          mu4e-autotask-test--request-msg
-          "/* Local Variables: */\\n/* mode: text */")
-         ("Lowercase block the drawer end closes"
-          mu4e-autotask-test--request-msg
-          "Agenda\\n:local variables:\\n:mode: text")
-         ("Local variables title"
-          mu4e-autotask-test--transformed-msg
-          "SUMMARY:Team meeting"
-          "SUMMARY:Local Variables:")
-         ("Lowercase local variables location line"
-          mu4e-autotask-test--transformed-msg
-          "LOCATION:Room 5"
-          "LOCATION:Room 5\\\\nlocal variables:")
-         ("File variables title"
-          mu4e-autotask-test--transformed-msg
-          "SUMMARY:Team meeting"
-          "SUMMARY:Sync -*- mode: text -*-")
-         ("Lone file variables marker title"
-          mu4e-autotask-test--transformed-msg
-          "SUMMARY:Team meeting"
-          "SUMMARY:Sync -*- weekly")
-         ("File variables Subject"
-          mu4e-autotask-test--no-summary-msg
-          "Sync -*- mode: text -*-")))
-    (ert-info
-     (label)
-     (mu4e-autotask-test--with-rsvp
-       (let ((case-fold-search nil))
-         (mu4e-autotask-test--should-refuse-recording
-          (apply make-msg args)
-          "Event text must not set file-wide settings"))))))
+      (`(,refusal . ,rows)
+       '(("Event text must not set file-wide settings"
+          ("Archive keyword on the first line"
+           mu4e-autotask-test--request-msg
+           "#+ARCHIVE: /tmp/x::\\nNotes")
+          ("Indented lowercase property"
+           mu4e-autotask-test--request-msg
+           "Agenda\\n  #+property: ARCHIVE /tmp/x::")
+          ;; Emacs 31's iCalendar parser drops the text up to a
+          ;; tab, so only older versions pass the tab through.
+          ("Tab-indented keyword"
+           mu4e-autotask-test--request-msg
+           "Agenda\\n\t#+ARCHIVE: /tmp/x::")
+          ("Block keyword line"
+           mu4e-autotask-test--request-msg
+           "Agenda\\n#+begin_quote")
+          ("Local variables block with prefix and suffix"
+           mu4e-autotask-test--request-msg
+           "/* Local Variables: */\\n/* mode: text */")
+          ("Lowercase block the drawer end closes"
+           mu4e-autotask-test--request-msg
+           "Agenda\\n:local variables:\\n:mode: text")
+          ("Local variables title"
+           mu4e-autotask-test--transformed-msg
+           "SUMMARY:Team meeting"
+           "SUMMARY:Local Variables:")
+          ("Lowercase local variables location line"
+           mu4e-autotask-test--transformed-msg
+           "LOCATION:Room 5"
+           "LOCATION:Room 5\\\\nlocal variables:")
+          ("File variables title"
+           mu4e-autotask-test--transformed-msg
+           "SUMMARY:Team meeting"
+           "SUMMARY:Sync -*- mode: text -*-")
+          ("Lone file variables marker title"
+           mu4e-autotask-test--transformed-msg
+           "SUMMARY:Team meeting"
+           "SUMMARY:Sync -*- weekly")
+          ("File variables Subject"
+           mu4e-autotask-test--no-summary-msg
+           "Sync -*- mode: text -*-"))
+         ("Event text must not hold an Org diary sexp"
+          ("Diary sexp line in description"
+           mu4e-autotask-test--request-msg
+           "Agenda\\n%%(ignore)")
+          ("Diary sexp mid-line in description"
+           mu4e-autotask-test--request-msg
+           "Up 5%%(est.)")
+          ("Diary sexp timestamp in title"
+           mu4e-autotask-test--transformed-msg
+           "SUMMARY:Team meeting"
+           "SUMMARY:Sync <%%(ignore)>")
+          ("Bare diary sexp in title"
+           mu4e-autotask-test--transformed-msg
+           "SUMMARY:Team meeting"
+           "SUMMARY:Sync %%(ignore)")
+          ("Diary sexp timestamp in location"
+           mu4e-autotask-test--transformed-msg
+           "LOCATION:Room 5"
+           "LOCATION:Room <%%(ignore)>")
+          ("Diary sexp Subject"
+           mu4e-autotask-test--no-summary-msg
+           "Sync <%%(ignore)>"))))
+    (pcase-dolist (`(,label ,make-msg . ,args) rows)
+      (ert-info
+       (label)
+       (mu4e-autotask-test--with-rsvp
+         (let ((case-fold-search nil))
+           (mu4e-autotask-test--should-refuse-recording
+            (apply make-msg args) refusal)))))))
 
 (ert-deftest
-    mu4e-autotask-test-icalendar-file-setting-boundaries-recorded
+    mu4e-autotask-test-icalendar-unsafe-text-boundaries-recorded
     ()
-  "Text that sets nothing where the entry puts it is recorded.
+  "Text that is harmless where the entry puts it is recorded.
 Such are \"#+\" after other text on a description line or starting the
-title or location, and \"-*-\" in the location or description.  The line
-written from that text is posted."
+title or location; \"-*-\" in the location or description; and a single
+\"%\" before a parenthesis.  The line written from that text is posted."
   (pcase-dolist (`(,label ,line ,make-msg . ,args)
-                 '(("Inline keyword description"
+                 '(("Percent before a parenthesis"
+                    "Up 5%(est.)"
+                    mu4e-autotask-test--request-msg
+                    "Up 5%(est.)")
+                   ("Inline keyword description"
                     "Agenda: see #+ARCHIVE: docs"
                     mu4e-autotask-test--request-msg
                     "Agenda: see #+ARCHIVE: docs")
