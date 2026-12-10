@@ -885,15 +885,18 @@ star with org-gcal's ✱ convention, which its drawer reader converts back to
   ;; A trailing newline would split into a final empty element and, with
   ;; the caller's own newline, leave a blank line before the drawer's
   ;; `:END:'; trim it.  Interior blank lines are intentional and kept.
-  (mapconcat #'identity
-             (delq
-              nil
-              (mapcar
-               #'mu4e-autotask--icalendar-sanitize-drawer-line
-               (split-string (replace-regexp-in-string
-                              "\n+\\'" "" text)
-                             "\n")))
-             "\n"))
+  ;; Scan back by hand: an "\n+\\'" search would retry at every newline of
+  ;; an interior run, in time quadratic in its length.
+  (let ((end (length text)))
+    (while (and (> end 0) (eq (aref text (1- end)) ?\n))
+      (setq end (1- end)))
+    (mapconcat #'identity
+               (delq
+                nil
+                (mapcar
+                 #'mu4e-autotask--icalendar-sanitize-drawer-line
+                 (split-string (substring text 0 end) "\n")))
+               "\n")))
 
 (defun mu4e-autotask--file-setting-text-p (title location description)
   "Return non-nil if event text resembles Emacs or Org file settings.

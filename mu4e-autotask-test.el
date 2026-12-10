@@ -1569,6 +1569,28 @@ inserted as a blank drawer line."
         (should posted)
         (should-not (string-match-p "\n\n:END:" posted))))))
 
+(ert-deftest
+    mu4e-autotask-test-icalendar-description-blank-line-run-recorded-promptly
+    ()
+  "A description with a long run of blank lines inside is recorded promptly.
+The interior run is kept, and all trailing newlines are trimmed without
+rescanning it, which would take time quadratic in the run's length."
+  (mu4e-autotask-test--with-rsvp
+    (let ((run 80000)
+          (start (float-time)))
+      (mu4e-autotask-test--accept-records
+       (mu4e-autotask-test--request-msg
+        (concat
+         "Agenda"
+         (apply #'concat (make-list run "\\n"))
+         "end\\n\\n\\n")))
+      (should (< (- (float-time) start) 4.0))
+      (should
+       (string-suffix-p
+        (concat
+         ">\n\nAgenda" (make-string run ?\n) "end\n:END:\n")
+        mu4e-autotask-test--posted)))))
+
 (ert-deftest mu4e-autotask-test-icalendar-sanitizer-ignores-case-fold
     ()
   "A lowercase drawer closer is dropped even when case folding is off."

@@ -107,6 +107,12 @@ mu4e-autotask NEWS -- history of user-visible changes
     that blank line when it posts the entry, so it dropped the
     description's first line instead when that line was blank.
 
+*** A long run of blank lines in a description no longer stalls recording
+    Recording an invitation whose description held a long run of blank
+    lines took time quadratic in the run's length while trimming the
+    description's trailing newlines, about five seconds for 40000
+    lines.  The trim now takes linear time.
+
 *** `mu4e-autotask-browse-url-matching' decodes more character references
     Besides `&amp;', the captured URL now has `;'-terminated decimal
     and hexadecimal HTML character references, `&lt;', `&gt;',
