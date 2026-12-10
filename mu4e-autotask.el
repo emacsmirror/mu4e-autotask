@@ -135,7 +135,15 @@ would read as settings for the whole event file, or text like it: a description
 line whose first non-blank characters are \"#+\"; \"Local Variables:\" in any
 letter case in the title, location or description; or \"-*-\" in the title.  So
 does accepting one whose title, location or description holds \"%%(\", which
-Org's agenda can evaluate as a diary sexp, running its Lisp without asking.
+Org's agenda can evaluate as a diary sexp, running its Lisp without asking.  So
+does accepting one with \":END:\", in any letter case, in the title or location,
+or in the description other than on a line of its own, which org-gcal can
+misread as the end of a drawer.  The checks read the invitation's text.  With
+`org-gcal-strip-html-descriptions' on for the target calendar, after posting the
+event org-gcal rewrites the description from Google's copy converted from HTML
+to plain text, which can form text the checks would refuse, such as \":END:\"
+from \":<b>END</b>:\", \"Local Variables:\" from \"Local&nbsp;Variables:\", or a
+diary sexp from \"%<b>%</b>(\", which Org's agenda can evaluate.
 
 For example:
 
@@ -926,6 +934,33 @@ entry, as Lisp without asking.  Any \"%%(\" counts, wherever it is."
    (apply-partially #'string-search "%%(")
    (delq nil (list title location description))))
 
+(defun mu4e-autotask--drawer-end-text-p (title location description)
+  "Return non-nil if org-gcal could misread event text as a drawer end.
+TITLE, LOCATION and DESCRIPTION are the text an event's Org entry is written
+from; LOCATION and DESCRIPTION may be nil.  org-gcal posts the description
+only up to its first \":END:\", even mid-line, so the rest is lost from the
+event and from the drawer org-gcal rewrites after a successful post.  That
+rewrite ends the property drawer at the first \":END:\" after a
+\":PROPERTIES:\", searching from the heading, which unlinks the entry from
+its event if it comes too early.  Both searches follow the event buffer's
+`case-fold-search', which ignores letter case by default.  So \":END:\"
+anywhere in LOCATION counts, as does \":END:\" in DESCRIPTION other than on a
+line of its own, which is dropped from the entry.  In TITLE only an \":END:\"
+after a \":PROPERTIES:\" comes too early, but any counts, so as not to depend on
+the order of that search.  An \":END:\" that forms only when org-gcal removes
+HTML tags from the description it writes back, under
+`org-gcal-strip-html-descriptions', is not caught."
+  (let ((case-fold-search t))
+    (seq-some
+     (apply-partially #'string-match-p ":END:")
+     (delq
+      nil
+      (list
+       title location
+       (and description
+            (mu4e-autotask--icalendar-sanitize-drawer-text
+             description)))))))
+
 (defun mu4e-autotask--icalendar-org-gcal-available-p ()
   "Return non-nil when org-gcal can be used to record an event.
 Load it on demand, letting a load failure propagate: NOERROR covers org-gcal
@@ -1094,6 +1129,9 @@ take in an entry appended at its end."
               ((mu4e-autotask--diary-sexp-text-p
                 title location description)
                "Event text must not hold an Org diary sexp")
+              ((mu4e-autotask--drawer-end-text-p
+                title location description)
+               "Event text must not hold an :END: that org-gcal misreads")
               ((not (mu4e-autotask--icalendar-org-gcal-available-p))
                "Recording the event requires org-gcal")))))
         ;; An RSVP must not go out only for the recording to fail.  But the

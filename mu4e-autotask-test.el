@@ -1251,7 +1251,11 @@ Skipped once org-gcal is loaded, as `require' would then not load the fake."
     ("Diary sexp text"
      "Event text must not hold an Org diary sexp"
      mu4e-autotask-test--request-msg
-     "Agenda: see <%%(ignore)>"))
+     "Agenda: see <%%(ignore)>")
+    ("Drawer-end text"
+     "Event text must not hold an :END: that org-gcal misreads"
+     mu4e-autotask-test--request-msg
+     "Agenda\\n:END: see agenda"))
   "Rows (LABEL REFUSAL MAKE-MSG . ARGS) of invitations whose events are refused.
 REFUSAL is the message refusing to record the event.  MAKE-MSG applied to ARGS
 returns the fake message.")
@@ -1968,8 +1972,10 @@ description line whose first non-blank characters are \"#+\" is refused.  So is
 text like Emacs file-local variables: \"Local Variables:\" in any letter case in
 the title, location or description, and \"-*-\" in the title, also when taken
 from the Subject.  Org's agenda can evaluate \"%%(\" as a diary sexp in any of
-these.  As for a recurring invitation, the error comes before the RSVP is sent.
-This holds with case folding off."
+these.  org-gcal can misread \":END:\" in the location, after \":PROPERTIES:\"
+in the title, or in the description other than on a line of its own; any
+\":END:\" in the title is refused.  As for a recurring invitation, the error
+comes before the RSVP is sent.  This holds with case folding off."
   (pcase-dolist
       (`(,refusal . ,rows)
        '(("Event text must not set file-wide settings"
@@ -2033,7 +2039,25 @@ This holds with case folding off."
            "LOCATION:Room <%%(ignore)>")
           ("Diary sexp Subject"
            mu4e-autotask-test--no-summary-msg
-           "Sync <%%(ignore)>"))))
+           "Sync <%%(ignore)>"))
+         ("Event text must not hold an :END: that org-gcal misreads"
+          ("End marker in location"
+           mu4e-autotask-test--transformed-msg
+           "LOCATION:Room 5"
+           "LOCATION:Room :end: 5")
+          ("End marker in title"
+           mu4e-autotask-test--transformed-msg
+           "SUMMARY:Team meeting"
+           "SUMMARY:Sync :End: notes")
+          ("Indented lowercase end marker leading a description line"
+           mu4e-autotask-test--request-msg
+           "Agenda\\n  :end: see agenda")
+          ("Inline end marker in description"
+           mu4e-autotask-test--request-msg
+           "Bring the :END: marker")
+          ("End marker Subject"
+           mu4e-autotask-test--no-summary-msg
+           "Sync :end: notes"))))
     (pcase-dolist (`(,label ,make-msg . ,args) rows)
       (ert-info
        (label)
@@ -2046,37 +2070,51 @@ This holds with case folding off."
     mu4e-autotask-test-icalendar-unsafe-text-boundaries-recorded
     ()
   "Text that is harmless where the entry puts it is recorded.
-Such are \"#+\" after other text on a description line or starting the
-title or location; \"-*-\" in the location or description; and a single
-\"%\" before a parenthesis.  The line written from that text is posted."
-  (pcase-dolist (`(,label ,line ,make-msg . ,args)
-                 '(("Percent before a parenthesis"
-                    "Up 5%(est.)"
-                    mu4e-autotask-test--request-msg
-                    "Up 5%(est.)")
-                   ("Inline keyword description"
-                    "Agenda: see #+ARCHIVE: docs"
-                    mu4e-autotask-test--request-msg
-                    "Agenda: see #+ARCHIVE: docs")
-                   ("File variables description"
-                    "Sync -*- mode: text -*-"
-                    mu4e-autotask-test--request-msg
-                    "Sync -*- mode: text -*-")
-                   ("File variables location"
-                    ":LOCATION: Room 5 -*- mode: text -*-"
-                    mu4e-autotask-test--transformed-msg
-                    "LOCATION:Room 5"
-                    "LOCATION:Room 5 -*- mode: text -*-")
-                   ("Keyword location"
-                    ":LOCATION: #+ARCHIVE: x"
-                    mu4e-autotask-test--transformed-msg
-                    "LOCATION:Room 5"
-                    "LOCATION:#+ARCHIVE: x")
-                   ("Keyword title"
-                    "* #+ARCHIVE: x"
-                    mu4e-autotask-test--transformed-msg
-                    "SUMMARY:Team meeting"
-                    "SUMMARY:#+ARCHIVE: x")))
+Such are \"#+\" after other text on a description line or starting the title or
+location; \"-*-\" in the location or description; a single \"%\" before a
+parenthesis; \":PROPERTIES:\" in the title; and a description line of only
+\":END:\", in any letter case and with surrounding blanks, which is dropped.
+The line written from that text is posted."
+  (pcase-dolist
+      (`(,label ,line ,make-msg . ,args)
+       '(("Percent before a parenthesis"
+          "Up 5%(est.)"
+          mu4e-autotask-test--request-msg
+          "Up 5%(est.)")
+         ("Inline keyword description"
+          "Agenda: see #+ARCHIVE: docs"
+          mu4e-autotask-test--request-msg
+          "Agenda: see #+ARCHIVE: docs")
+         ("File variables description"
+          "Sync -*- mode: text -*-"
+          mu4e-autotask-test--request-msg
+          "Sync -*- mode: text -*-")
+         ("File variables location"
+          ":LOCATION: Room 5 -*- mode: text -*-"
+          mu4e-autotask-test--transformed-msg
+          "LOCATION:Room 5"
+          "LOCATION:Room 5 -*- mode: text -*-")
+         ("Keyword location"
+          ":LOCATION: #+ARCHIVE: x"
+          mu4e-autotask-test--transformed-msg
+          "LOCATION:Room 5"
+          "LOCATION:#+ARCHIVE: x")
+         ("Keyword title"
+          "* #+ARCHIVE: x"
+          mu4e-autotask-test--transformed-msg
+          "SUMMARY:Team meeting"
+          "SUMMARY:#+ARCHIVE: x")
+         ("Property drawer opener title"
+          "* Sync :PROPERTIES: notes"
+          mu4e-autotask-test--transformed-msg
+          "SUMMARY:Team meeting"
+          "SUMMARY:Sync :PROPERTIES: notes")
+         ;; Spaces, not tabs: Emacs 31's iCalendar parser drops
+         ;; the text up to a tab.
+         ("Blank-padded own-line end marker in description"
+          "Notes"
+          mu4e-autotask-test--request-msg
+          "Agenda\\n  :end: \\nNotes")))
     (ert-info
      (label)
      (mu4e-autotask-test--with-rsvp

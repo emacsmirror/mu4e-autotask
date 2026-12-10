@@ -52,6 +52,31 @@ mu4e-autotask NEWS -- history of user-visible changes
     `mu4e-autotask-icalendar-event-target-function' returns a target
     for it.  Declining it still sends the RSVP.
 
+*** Accepting an invitation with drawer-end text to record is refused
+    When it posts a recorded event, org-gcal sends its description
+    only up to the first :END: in it, even mid-line.  After the post
+    it rewrites the entry, taking the first :END: after :PROPERTIES:
+    as the end of the property drawer.  By default it ignores letter
+    case in both.  So an :END: in an invitation's description, other
+    than on a line of its own, cut the description there, in Google
+    Calendar and in the entry's drawer.  An :END: in the location, or
+    an :END: after a :PROPERTIES: in the title, made org-gcal misplace
+    its drawer, after which neither Org nor org-gcal could read the
+    entry's event ID and later edits were posted as a new event.
+    Accepting an invitation with an :END:, in any letter case, in the
+    title or location, or in the description other than on a line of
+    its own, now signals an error before the RSVP is sent, as for one
+    with file-setting text, if
+    `mu4e-autotask-icalendar-event-target-function' returns a target
+    for it.  Declining it still sends the RSVP.  This refusal, like
+    those of file-setting text and diary sexps, reads the invitation's
+    text.  With `org-gcal-strip-html-descriptions' on for the target
+    calendar, after posting the event org-gcal rewrites the
+    description from Google's copy converted from HTML to plain text,
+    which can form text these refusals cover, such as :END: from
+    :<b>END</b>:, Local Variables: from Local&nbsp;Variables:, or a
+    diary sexp from %<b>%</b>(, which Org's agenda would evaluate.
+
 *** Recording an event leaves the event file unsaved
     Recording an event saved the event file, and was refused when a
     buffer visiting it had unsaved changes.  org-gcal edits the entry

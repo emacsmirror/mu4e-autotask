@@ -101,13 +101,21 @@ line whose first non-blank characters are =#+= (such as =#+ARCHIVE:=);
 =Local Variables:= in any letter case in the title, location or description; or
 =-*-= in the title.  So does accepting one whose title, location or description
 holds =%%(=, which Org's agenda can evaluate as a diary sexp, running its Lisp
-without asking.  Declining such invitations still sends the RSVP.  The event
-entry is titled after the invitation's =SUMMARY=, falling back to the message
-subject, or to =(no title)= if both are blank.  The entry is appended to the
-file's buffer and left unsaved there, as org-gcal leaves its own edits.
-Recording is refused, with a warning after the RSVP has been sent, for a
-malformed target and while an org-capture into the file is open, as aborting
-that capture can delete the entry.
+without asking.  So does accepting one with =:END:=, in any letter case, in the
+title or location, or in the description other than on a line of its own, which
+org-gcal can misread as the end of a drawer.  Declining such invitations still
+sends the RSVP.  The checks read the invitation's text.  With
+=org-gcal-strip-html-descriptions= on for the target calendar, after posting the
+event org-gcal rewrites the description from Google's copy converted from HTML
+to plain text, which can form text the checks would refuse, such as =:END:= from
+=:<b>END</b>:=, =Local Variables:= from =Local&nbsp;Variables:=, or a diary sexp
+from =%<b>%</b>(=, which Org's agenda can evaluate.  The event entry is titled
+after the invitation's =SUMMARY=, falling back to the message subject, or to
+=(no title)= if both are blank.  The entry is appended to the file's buffer and
+left unsaved there, as org-gcal leaves its own edits.  Recording is refused,
+with a warning after the RSVP has been sent, for a malformed target and while an
+org-capture into the file is open, as aborting that capture can delete the
+entry.
 
 #+begin_src emacs-lisp
 (setq mu4e-autotask-icalendar-event-target-function
