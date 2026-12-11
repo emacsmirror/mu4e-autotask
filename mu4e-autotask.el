@@ -863,12 +863,36 @@ compose buffer current and return the organizer address the reply goes to."
             (kill-buffer reply-buffer)))))
     organizer))
 
+(defun mu4e-autotask--trailing-run-start (text chars)
+  "Return where the run of CHARS that ends TEXT starts.
+CHARS is a list of characters.  Return the length of TEXT if it does not end
+in one of them."
+  ;; Scan back by hand: a search anchored at the end, such as "\n+\\'", would
+  ;; retry at every character of an interior run, in time quadratic in its
+  ;; length.
+  (let ((end (length text)))
+    (while (and (> end 0) (memq (aref text (1- end)) chars))
+      (setq end (1- end)))
+    end))
+
+(defun mu4e-autotask--trim-blanks (line)
+  "Return LINE without leading and trailing blanks, or nil if it is all blank."
+  (when-let* ((start (string-match-p "[^ \t]" line)))
+    (substring line
+               start
+               (mu4e-autotask--trailing-run-start line '(?\s ?\t)))))
+
 (defun mu4e-autotask--join-lines (text)
   "Return the lines of TEXT trimmed of blanks and joined with \", \".
 Empty lines are dropped, so a line break at either end adds no comma.
 Return nil if TEXT is nil or all its lines are empty."
   (when-let* ((lines
-               (and text (split-string text "[\r\n]+" t "[ \t]+"))))
+               (and text
+                    (delq
+                     nil
+                     (mapcar
+                      #'mu4e-autotask--trim-blanks
+                      (split-string text "[\r\n]+" t))))))
     (mapconcat #'identity lines ", ")))
 
 (defun mu4e-autotask--icalendar-sanitize-drawer-line (line)
@@ -893,18 +917,17 @@ star with org-gcal's ✱ convention, which its drawer reader converts back to
   ;; A trailing newline would split into a final empty element and, with
   ;; the caller's own newline, leave a blank line before the drawer's
   ;; `:END:'; trim it.  Interior blank lines are intentional and kept.
-  ;; Scan back by hand: an "\n+\\'" search would retry at every newline of
-  ;; an interior run, in time quadratic in its length.
-  (let ((end (length text)))
-    (while (and (> end 0) (eq (aref text (1- end)) ?\n))
-      (setq end (1- end)))
-    (mapconcat #'identity
-               (delq
-                nil
-                (mapcar
-                 #'mu4e-autotask--icalendar-sanitize-drawer-line
-                 (split-string (substring text 0 end) "\n")))
-               "\n")))
+  (mapconcat #'identity
+             (delq
+              nil
+              (mapcar
+               #'mu4e-autotask--icalendar-sanitize-drawer-line
+               (split-string
+                (substring
+                 text
+                 0 (mu4e-autotask--trailing-run-start text '(?\n)))
+                "\n")))
+             "\n"))
 
 (defun mu4e-autotask--file-setting-text-p (title location description)
   "Return non-nil if event text resembles Emacs or Org file settings.

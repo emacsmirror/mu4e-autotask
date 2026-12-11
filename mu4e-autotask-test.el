@@ -763,6 +763,15 @@ file path; the recorded entry text is in `mu4e-autotask-test--posted'."
      #'mu4e-autotask-test--send-running-hooks)
     org-file))
 
+(defun mu4e-autotask-test--accept-records-promptly (msg)
+  "Accept MSG as `mu4e-autotask-test--accept-records' does, within 4 seconds.
+The whole flow is timed, with org-gcal's post stubbed out.  On the long runs
+the timing tests use, the bound is far above the flow's time when this package
+handles them in linear time, and far below it when in quadratic time."
+  (let ((start (float-time)))
+    (mu4e-autotask-test--accept-records msg)
+    (should (< (- (float-time) start) 4.0))))
+
 (defun mu4e-autotask-test--accept-recording-content (msg)
   "Accept MSG through the RSVP flow, recording the sent draft as text.
 The sent draft text is in `mu4e-autotask-test--sent'."
@@ -1590,20 +1599,36 @@ The org-gcal drawer closes right after the timestamp line."
 The interior run is kept, and all trailing newlines are trimmed without
 rescanning it, which would take time quadratic in the run's length."
   (mu4e-autotask-test--with-rsvp
-    (let ((run 80000)
-          (start (float-time)))
-      (mu4e-autotask-test--accept-records
+    (let ((run 80000))
+      (mu4e-autotask-test--accept-records-promptly
        (mu4e-autotask-test--request-msg
         (concat
          "Agenda"
          (apply #'concat (make-list run "\\n"))
          "end\\n\\n\\n")))
-      (should (< (- (float-time) start) 4.0))
       (should
        (string-suffix-p
         (concat
          ">\n\nAgenda" (make-string run ?\n) "end\n:END:\n")
         mu4e-autotask-test--posted)))))
+
+(ert-deftest
+    mu4e-autotask-test-icalendar-title-location-blank-run-recorded-promptly
+    ()
+  "A title and location with a long blank run inside reach org-gcal promptly.
+The interior runs are kept, and trimming each line's ends does not rescan
+them, which would take time quadratic in their length."
+  (mu4e-autotask-test--with-rsvp
+    (let ((blanks (make-string 80000 ?\s)))
+      (mu4e-autotask-test--accept-records-promptly
+       (mu4e-autotask-test--transformed-msg
+        "SUMMARY:Team meeting\nLOCATION:Room 5"
+        (concat
+         "SUMMARY:Team" blanks "meeting\nLOCATION:Room" blanks "5")))
+      (let ((lines (string-lines mu4e-autotask-test--posted)))
+        (should (member (concat "* Team" blanks "meeting") lines))
+        (should
+         (member (concat ":LOCATION: Room" blanks "5") lines))))))
 
 (ert-deftest mu4e-autotask-test-icalendar-sanitizer-ignores-case-fold
     ()
