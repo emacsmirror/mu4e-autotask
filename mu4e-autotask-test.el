@@ -1783,10 +1783,13 @@ titled (no title)."
     (pcase-dolist (`(,subject . ,title)
                    '(("Meeting" . "Meeting")
                      (" Meeting " . "Meeting")
+                     ("\tMeeting\t" . "Meeting")
                      ("\nTeam meeting \n \n Room 9\n"
                       .
                       "Team meeting, Room 9")
-                     ("" . "(no title)") (" " . "(no title)")))
+                     ("" . "(no title)")
+                     (" " . "(no title)")
+                     (" \t" . "(no title)")))
       (ert-info
        ((mu4e-autotask-test--case-label
          "SUMMARY line: %S, Subject: %S"
