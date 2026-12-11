@@ -1544,18 +1544,23 @@ present as a warning rather than a failed send."
 (ert-deftest
     mu4e-autotask-test-icalendar-description-trailing-newline-no-blank
     ()
-  "A DESCRIPTION ending in a newline records without a blank line before :END:.
+  "Newlines ending a DESCRIPTION, or before a dropped :END:, add no blank line.
 RFC 5545 allows a DESCRIPTION whose value ends with a `\\n' escape, decoding
-to a trailing newline; the sanitizer must not leave a blank drawer line."
-  (mu4e-autotask-test--with-rsvp
-    (let ((msg (mu4e-autotask-test--request-msg "Agenda\\n")))
-      (mu4e-autotask-test--accept-records msg)
-      (let ((posted mu4e-autotask-test--posted))
-        (should posted)
-        (should
-         (string-match-p
-          mu4e-autotask-test--recorded-event-re posted))
-        (should-not (string-match-p "\n\n:END:" posted))))))
+to a trailing newline.  The sanitizer trims such newlines, also when a dropped
+drawer closer follows them, and a value it reduces to the empty string is not
+inserted at all."
+  (pcase-dolist (`(,description . ,ending)
+                 '(("Agenda\\n" . ">\n\nAgenda\n:END:\n")
+                   ("Agenda\\n\\n:END:" . ">\n\nAgenda\n:END:\n")
+                   ("\\n" . ">\n:END:\n")
+                   ("\\n\\n:END:" . ">\n:END:\n")))
+    (ert-info
+     (description)
+     (mu4e-autotask-test--with-rsvp
+       (mu4e-autotask-test--accept-records
+        (mu4e-autotask-test--request-msg description))
+       (should
+        (string-suffix-p ending mu4e-autotask-test--posted))))))
 
 (ert-deftest
     mu4e-autotask-test-icalendar-description-leading-blank-line-kept
@@ -1568,19 +1573,6 @@ org-gcal drops the drawer's timestamp line and up to two newlines after it."
     (should
      (string-match-p
       ">\n\n\nAgenda\n:END:\n\\'" mu4e-autotask-test--posted))))
-
-(ert-deftest
-    mu4e-autotask-test-icalendar-description-all-newline-no-blank
-    ()
-  "A DESCRIPTION of only newlines records without a blank line before :END:.
-The sanitizer reduces such a value to the empty string, which must not be
-inserted as a blank drawer line."
-  (mu4e-autotask-test--with-rsvp
-    (let ((msg (mu4e-autotask-test--request-msg "\\n")))
-      (mu4e-autotask-test--accept-records msg)
-      (let ((posted mu4e-autotask-test--posted))
-        (should posted)
-        (should-not (string-match-p "\n\n:END:" posted))))))
 
 (ert-deftest mu4e-autotask-test-icalendar-no-description-recorded ()
   "An invitation without DESCRIPTION records an entry without a description.

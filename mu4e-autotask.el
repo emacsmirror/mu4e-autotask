@@ -914,20 +914,20 @@ star with org-gcal's ✱ convention, which its drawer reader converts back to
 
 (defun mu4e-autotask--icalendar-sanitize-drawer-text (text)
   "Return TEXT safe to insert inside an org-gcal drawer."
-  ;; A trailing newline would split into a final empty element and, with
-  ;; the caller's own newline, leave a blank line before the drawer's
-  ;; `:END:'; trim it.  Interior blank lines are intentional and kept.
-  (mapconcat #'identity
-             (delq
-              nil
-              (mapcar
-               #'mu4e-autotask--icalendar-sanitize-drawer-line
-               (split-string
-                (substring
-                 text
-                 0 (mu4e-autotask--trailing-run-start text '(?\n)))
-                "\n")))
-             "\n"))
+  ;; A trailing newline, also one left by dropping the lines after it,
+  ;; would leave a blank line before the drawer's `:END:' with the caller's
+  ;; own newline; trim it.  Interior blank lines are intentional and kept.
+  (let ((kept
+         (mapconcat #'identity
+                    (delq
+                     nil
+                     (mapcar
+                      #'mu4e-autotask--icalendar-sanitize-drawer-line
+                      (split-string text "\n")))
+                    "\n")))
+    (substring kept
+               0
+               (mu4e-autotask--trailing-run-start kept '(?\n)))))
 
 (defun mu4e-autotask--file-setting-text-p (title location description)
   "Return non-nil if event text resembles Emacs or Org file settings.

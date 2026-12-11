@@ -138,6 +138,14 @@ mu4e-autotask NEWS -- history of user-visible changes
     description's trailing newlines, about five seconds for 40000
     lines.  The trim now takes linear time.
 
+*** No empty lines are left before the end of an org-gcal drawer
+    The trailing newlines of a recorded description were trimmed
+    before its lines of only :END: were dropped.  So a description
+    whose last lines were empty lines followed by such a line kept
+    those empty lines before the end of its org-gcal drawer, and
+    org-gcal posted them as trailing newlines of the event's
+    description.  The newlines are now trimmed after the drop.
+
 *** `mu4e-autotask-browse-url-matching' decodes more character references
     Besides `&amp;', the captured URL now has `;'-terminated decimal
     and hexadecimal HTML character references, `&lt;', `&gt;',
