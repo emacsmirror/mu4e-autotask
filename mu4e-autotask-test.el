@@ -1569,6 +1569,16 @@ inserted as a blank drawer line."
         (should posted)
         (should-not (string-match-p "\n\n:END:" posted))))))
 
+(ert-deftest mu4e-autotask-test-icalendar-no-description-recorded ()
+  "An invitation without DESCRIPTION records an entry without a description.
+The org-gcal drawer closes right after the timestamp line."
+  (mu4e-autotask-test--with-rsvp
+    (mu4e-autotask-test--accept-records
+     (mu4e-autotask-test--transformed-msg "^DESCRIPTION:.*\n" ""))
+    (should mu4e-autotask-test--posted)
+    (should
+     (string-match-p ">\n:END:\n\\'" mu4e-autotask-test--posted))))
+
 (ert-deftest
     mu4e-autotask-test-icalendar-description-blank-line-run-recorded-promptly
     ()
