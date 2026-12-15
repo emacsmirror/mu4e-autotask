@@ -689,9 +689,9 @@ With REPLY-TO, include it as the message's Reply-To address."
   (let ((file (mu4e-autotask-test--write-invite "REQUEST" nil t)))
     `(:path
       ,file
-      :from ((:email "sender@example.com")) ,@
-      (when reply-to
-        `(:reply-to ((:email ,reply-to))))
+      :from ((:email "sender@example.com"))
+      ,@(when reply-to
+          `(:reply-to ((:email ,reply-to))))
       :subject "Meeting"
       :flags (seen calendar))))
 
