@@ -832,7 +832,19 @@ columns ending in \"...\" if longer."
       "Event text must not hold an :END: that org-gcal misreads: %S")
      ;; Org's agenda evaluates a line starting with "%%(" or "&%%(", and a
      ;; "<%%(...)>" timestamp anywhere in an entry, as Lisp without asking.
-     ("%%(" . "Event text must not hold an Org diary sexp: %S"))))
+     ("%%(" . "Event text must not hold an Org diary sexp: %S")
+     ;; Emacs reads a file holding a NUL as binary, without decoding its text,
+     ;; and can read an otherwise 7-bit one holding an ESC as ISO-2022; refuse
+     ;; all ASCII control characters but tab, line feed and carriage return.
+     ("[\0-\010\013\014\016-\037\177]"
+      .
+      "Event text must not hold a control character: %S")
+     ;; Saving a character UTF-8 cannot encode, a raw byte or another one
+     ;; beyond Unicode, asks for a coding system; for raw bytes, the raw-text
+     ;; default makes the next visit decode the whole file as Latin-1.
+     ("[^\0-\U0010FFFF]"
+      .
+      "Event text must not hold raw bytes or non-Unicode characters: %S"))))
 
 (defun mu4e-autotask--org-gcal-available-p ()
   "Return non-nil when org-gcal can be used to record an event.
@@ -883,12 +895,15 @@ timestamps instead of returning nil."
        (when-let* ((parsed
                     (ignore-errors
                       (org-element-timestamp-parser))))
-         (and (memq
-               (org-element-property :type parsed)
-               '(active active-range))
-              (equal
-               (org-element-property :raw-value parsed) timestamp)
-              (not (org-element-property :repeater-type parsed))))))))
+         (and
+          (memq
+           (org-element-property :type parsed) '(active active-range))
+          (equal
+           (org-element-property :raw-value parsed)
+           ;; The parse is multibyte; a unibyte TIMESTAMP holding a
+           ;; raw byte must still compare equal to it.
+           (string-to-multibyte timestamp))
+          (not (org-element-property :repeater-type parsed))))))))
 
 ;;;###autoload
 (cl-defun
@@ -916,14 +931,19 @@ if org-gcal would read it as the end of a drawer, in any letter case: \":END:\"
 in TITLE, TIMESTAMP or LOCATION, or in DESCRIPTION other than on a line of its
 own.  So is \"%%(\" anywhere in TITLE, LOCATION, TIMESTAMP or DESCRIPTION, which
 Org's agenda can evaluate as a diary sexp, running its Lisp without asking.
-These rules apply to the text as given.  With `org-gcal-strip-html-descriptions'
-on for CALENDAR-ID, after posting the event org-gcal rewrites the description
-from Google's copy converted from HTML to plain text, which can form unsafe
-text, such as \":END:\" from \":<b>END</b>:\", \"Local Variables:\" from
-\"Local&nbsp;Variables:\", or a diary sexp from \"%<b>%</b>(\", which Org's
-agenda can evaluate.  org-gcal posts a line-initial ✱ in DESCRIPTION as *.
-TITLE becomes an Org heading, so org-gcal leaves a leading TODO keyword,
-priority cookie or COMMENT, and trailing tags, out of the posted title.
+So is an ASCII control character other than a tab, line feed or carriage return
+in TITLE, LOCATION, TIMESTAMP or DESCRIPTION: a NUL makes Emacs read the whole
+file as binary, and an ESC can make it decode the file as ISO-2022.  So are raw
+undecoded bytes and other characters outside Unicode there, which make Emacs ask
+for a coding system when saving the file.  These rules apply to the text as
+given.  With `org-gcal-strip-html-descriptions' on for CALENDAR-ID, after
+posting the event org-gcal rewrites the description from Google's copy converted
+from HTML to plain text, which can form unsafe text, such as \":END:\" from
+\":<b>END</b>:\", \"Local Variables:\" from \"Local&nbsp;Variables:\", or a
+diary sexp from \"%<b>%</b>(\", which Org's agenda can evaluate.  org-gcal posts
+a line-initial ✱ in DESCRIPTION as *.  TITLE becomes an Org heading, so org-gcal
+leaves a leading TODO keyword, priority cookie or COMMENT, and trailing tags,
+out of the posted title.
 
 Append the entry to ORG-FILE's buffer and leave it unsaved, as org-gcal leaves
 its own edits to the entry: saving it would also save the user's unrelated edits

@@ -176,23 +176,26 @@ escapes per RFC 5545.  With OMIT-ORGANIZER, leave out the ORGANIZER property."
    "MIME-Version: 1.0\n")
   "The leading headers shared by the fixture invitation messages.")
 
-(defconst mu4e-autotask-test--invite-headers-format
+(defun mu4e-autotask-test--invite-headers (method &optional charset)
+  "Return the headers of a single-part invitation message with METHOD.
+Its text/calendar part declares CHARSET, utf-8 if nil."
   (concat
    mu4e-autotask-test--message-headers
-   "Content-Type: text/calendar; method=%s; charset=utf-8\n"
-   "\n")
-  "Format string for the headers of a single-part invitation message.
-The format argument is the iCalendar METHOD.")
+   (format "Content-Type: text/calendar; method=%s; charset=%s\n"
+           method (or charset "utf-8"))
+   "\n"))
 
 (defun mu4e-autotask-test--write-invite
-    (method &optional description omit-organizer)
+    (method &optional description omit-organizer charset)
   "Write a single-part text/calendar message with METHOD and DESCRIPTION.
-With OMIT-ORGANIZER, leave out the event's ORGANIZER property.  Return the
-message file path, registered for cleanup."
-  (let ((file (mu4e-autotask-test--temp-file)))
+The message is written as UTF-8, any raw bytes in DESCRIPTION verbatim, and its
+part declares CHARSET, utf-8 if nil.  With OMIT-ORGANIZER, leave out the event's
+ORGANIZER property.  Return the message file path, registered for cleanup."
+  (let ((file (mu4e-autotask-test--temp-file))
+        (coding-system-for-write 'utf-8-unix))
     (with-temp-file file
       (insert
-       (format mu4e-autotask-test--invite-headers-format method)
+       (mu4e-autotask-test--invite-headers method charset)
        (mu4e-autotask-test--invite-ics method
                                        description
                                        omit-organizer)))
@@ -205,7 +208,7 @@ cleanup."
   (let ((file (mu4e-autotask-test--temp-file)))
     (with-temp-file file
       (insert
-       (format mu4e-autotask-test--invite-headers-format "REQUEST")
+       (mu4e-autotask-test--invite-headers "REQUEST")
        (replace-regexp-in-string
         regexp rep (mu4e-autotask-test--invite-ics "REQUEST"))))
     file))
@@ -220,13 +223,14 @@ SUBJECT is its Subject, Meeting if nil."
     :flags (seen calendar)))
 
 (defun mu4e-autotask-test--request-msg
-    (&optional description omit-organizer)
+    (&optional description omit-organizer charset)
   "Write a METHOD:REQUEST invitation and return its fake mu4e message.
-DESCRIPTION and OMIT-ORGANIZER are passed on to
+DESCRIPTION, OMIT-ORGANIZER and CHARSET are passed on to
 `mu4e-autotask-test--write-invite'."
   (mu4e-autotask-test--invite-msg
-   (mu4e-autotask-test--write-invite "REQUEST"
-                                     description omit-organizer)))
+   (mu4e-autotask-test--write-invite
+    "REQUEST"
+    description omit-organizer charset)))
 
 (defun mu4e-autotask-test--personal-addresses (&rest _)
   "Return the test identity, standing in for `mu4e-personal-addresses'."
@@ -669,9 +673,7 @@ REPLACEMENTS, a (FROM . TO) pair, is applied in order to the iCalendar text with
       (setq ics
             (string-replace (car replacement) (cdr replacement) ics)))
     (mu4e-autotask-test--raw-invite-msg
-     (concat
-      (format mu4e-autotask-test--invite-headers-format "REQUEST")
-      ics)
+     (concat (mu4e-autotask-test--invite-headers "REQUEST") ics)
      subject)))
 
 (defun mu4e-autotask-test--recurring-msg ()
@@ -1178,6 +1180,31 @@ matches it."
         ":END:")))))
 
 (ert-deftest
+    mu4e-autotask-test-create-org-gcal-event-keeps-tab-and-carriage-return
+    ()
+  "Tabs and CRs, unlike other ASCII control characters, are posted."
+  (mu4e-autotask-test--with-event-file file
+    (mu4e-autotask-create-org-gcal-event
+     (cons file "cal@example.com")
+     "Appointment\tnotes"
+     "<2026-12-11 Fri 13:00-14:00>"
+     :location "Room\t5"
+     :description "Agenda\tnotes\r")
+    (should
+     (equal
+      (string-lines mu4e-autotask-test--posted)
+      '("* Appointment\tnotes"
+        ":PROPERTIES:"
+        ":calendar-id: cal@example.com"
+        ":LOCATION: Room\t5"
+        ":END:"
+        ":org-gcal:"
+        "<2026-12-11 Fri 13:00-14:00>"
+        ""
+        "Agenda\tnotes\r"
+        ":END:")))))
+
+(ert-deftest
     mu4e-autotask-test-create-org-gcal-event-checks-long-lines
     ()
   "Text checks pass a safe line of a million characters, which is posted.
@@ -1311,8 +1338,13 @@ and nothing is posted.  This holds with case folding off."
           "Event text must not set file-wide settings: %S")
          (drawer-end
           "Event text must not hold an :END: that org-gcal misreads: %S")
-         (diary-sexp
-          "Event text must not hold an Org diary sexp: %S"))
+         (diary-sexp "Event text must not hold an Org diary sexp: %S")
+         (control "Event text must not hold a control character: %S")
+         (non-unicode
+          "Event text must not hold raw bytes or non-Unicode characters: %S")
+         (raw-title (decode-coding-string "Sync\377notes" 'utf-8))
+         (raw-description-line
+          (decode-coding-string "Bring\377 notes" 'utf-8)))
       (pcase-dolist
           (`(,label ,refusal ,target ,title ,timestamp . ,options)
            (append
@@ -1468,6 +1500,107 @@ and nothing is posted.  This holds with case folding off."
                 "Appointment"
                 ,range
                 :description ,(concat (make-string 300 ?x) "%%(ignore)"))
+               ("NUL in title"
+                ,control
+                "Sync\0notes"
+                "Sync\0notes"
+                ,range)
+               ("Escape in location"
+                ,control
+                "Room\e 5"
+                "Appointment"
+                ,range
+                :location "Room 4\nRoom\e 5")
+               ("Delete in timestamp"
+                ,control
+                "<2026-12-11 \177>"
+                "Appointment"
+                "<2026-12-11 \177>")
+               ("Form feed in description"
+                ,control
+                "Bring\f notes"
+                "Appointment"
+                ,range
+                :description "Agenda\nBring\f notes")
+               ("Backspace in title"
+                ,control
+                "Sync\bnotes"
+                "Sync\bnotes"
+                ,range)
+               ("Vertical tab in location"
+                ,control
+                "Room\v 5"
+                "Appointment"
+                ,range
+                :location "Room 4\nRoom\v 5")
+               ("Shift out in description"
+                ,control
+                "Bring\016 notes"
+                "Appointment"
+                ,range
+                :description "Agenda\nBring\016 notes")
+               ("Unit separator in title"
+                ,control
+                "Sync\037notes"
+                "Sync\037notes"
+                ,range)
+               ("Raw byte in title"
+                ,non-unicode
+                ,raw-title
+                ,raw-title
+                ,range)
+               ("Raw byte in location"
+                ,non-unicode
+                "Room\377 5"
+                "Appointment"
+                ,range
+                :location "Room 4\nRoom\377 5")
+               ("Unibyte raw byte in timestamp"
+                ,non-unicode
+                "<2026-12-11 \377>"
+                "Appointment"
+                "<2026-12-11 \377>")
+               ("Raw byte in timestamp"
+                ,non-unicode
+                ,(decode-coding-string "<2026-12-11 \377>" 'utf-8)
+                "Appointment"
+                ,(decode-coding-string "<2026-12-11 \377>" 'utf-8))
+               ("Raw byte in description"
+                ,non-unicode
+                ,raw-description-line
+                "Appointment"
+                ,range
+                :description ,(concat "Agenda\n" raw-description-line))
+               ("Lowest raw byte in location"
+                ,non-unicode
+                ,(decode-coding-string "Room\200 5" 'utf-8)
+                "Appointment"
+                ,range
+                :location ,(decode-coding-string "Room\200 5" 'utf-8))
+               ("Lowest non-Unicode character in title"
+                ,non-unicode
+                ,(string ?S #x110000)
+                ,(string ?S #x110000)
+                ,range)
+               ("Non-Unicode character in timestamp"
+                ,non-unicode
+                ,(concat "<2026-12-11 " (string #x200000) ">")
+                "Appointment"
+                ,(concat "<2026-12-11 " (string #x200000) ">"))
+               ("Non-Unicode character in description"
+                ,non-unicode
+                ,(concat "Bring" (string #x200000) " notes")
+                "Appointment"
+                ,range
+                :description
+                ,(concat "Agenda\nBring" (string #x200000) " notes"))
+               ("Highest non-Unicode character short of raw bytes in location"
+                ,non-unicode
+                ,(concat "Room" (string #x3fff7f) " 5")
+                "Appointment"
+                ,range
+                :location
+                ,(concat "Room 4\nRoom" (string #x3fff7f) " 5"))
                ("End marker leading a description line"
                 ,drawer-end
                 "  :END: see agenda"
@@ -1672,7 +1805,17 @@ Skipped once org-gcal is loaded, as `require' would then not load the fake."
      ("Event text must not hold an :END: that org-gcal misreads: %S"
       ":END: see agenda")
      mu4e-autotask-test--request-msg
-     "Agenda\\n:END: see agenda"))
+     "Agenda\\n:END: see agenda")
+    ("Control-character text"
+     ("Event text must not hold a control character: %S"
+      "Sync\0notes")
+     mu4e-autotask-test--no-summary-msg
+     "Sync\0notes")
+    ("Raw-byte text"
+     ("Event text must not hold raw bytes or non-Unicode characters: %S"
+      "Sync\377notes")
+     mu4e-autotask-test--no-summary-msg
+     "Sync\377notes"))
   "Rows (LABEL REFUSAL MAKE-MSG . ARGS) of invitations whose events are refused.
 REFUSAL is the `format' string and arguments of the message refusing to record
 the event.  MAKE-MSG applied to ARGS returns the fake message.")
@@ -2380,11 +2523,17 @@ the title, location or description, and \"-*-\" in the title, also when taken
 from the Subject.  Org's agenda can evaluate \"%%(\" as a diary sexp in any of
 these.  org-gcal can misread \":END:\" in the location, after \":PROPERTIES:\"
 in the title, or in the description other than on a line of its own; any
-\":END:\" in the title is refused.  As for a recurring invitation, the error
-comes before the RSVP is sent.  This holds with case folding off."
+\":END:\" in the title is refused.  Emacs reads a file holding a NUL as binary
+and can read an otherwise 7-bit one holding an ESC as ISO-2022; these are tested
+in the Subject, as Emacs 31's iCalendar parser drops text up to a control
+character.  Raw undecoded bytes, as from invalid UTF-8 in the description, and
+other characters outside Unicode, as from a description in the utf-8-emacs
+charset, make Emacs ask for a coding system on saving.  As for a recurring
+invitation, the error comes before the RSVP is sent.  This holds with case
+folding off."
   (pcase-dolist
       (`(,refusal . ,rows)
-       '(("Event text must not set file-wide settings: %S"
+       `(("Event text must not set file-wide settings: %S"
           ("Archive keyword on the first line"
            "#+ARCHIVE: /tmp/x::"
            mu4e-autotask-test--request-msg
@@ -2457,6 +2606,31 @@ comes before the RSVP is sent.  This holds with case folding off."
            "Sync <%%(ignore)>"
            mu4e-autotask-test--no-summary-msg
            "Sync <%%(ignore)>"))
+         ("Event text must not hold a control character: %S"
+          ("NUL Subject"
+           "Sync\0notes"
+           mu4e-autotask-test--no-summary-msg
+           "Sync\0notes")
+          ("Escape Subject"
+           "Sync\enotes"
+           mu4e-autotask-test--no-summary-msg
+           "Sync\enotes"))
+         ("Event text must not hold raw bytes or non-Unicode characters: %S"
+          ("Raw byte Subject"
+           "Sync\377notes"
+           mu4e-autotask-test--no-summary-msg
+           "Sync\377notes")
+          ("Invalid UTF-8 in description"
+           ,(decode-coding-string "Bring\377 notes" 'utf-8)
+           mu4e-autotask-test--request-msg
+           "Bring\377 notes")
+          ("Non-Unicode description"
+           ,(decode-coding-string
+             "Bring\370\210\200\200\200 notes" 'utf-8-emacs)
+           mu4e-autotask-test--request-msg
+           "Bring\370\210\200\200\200 notes"
+           nil
+           "utf-8-emacs"))
          ("Event text must not hold an :END: that org-gcal misreads: %S"
           ("End marker in location"
            "Room :end: 5"
@@ -2494,9 +2668,10 @@ comes before the RSVP is sent.  This holds with case folding off."
   "Text that is harmless where the entry puts it is recorded.
 Such are \"#+\" after other text on a description line or starting the title or
 location; \"-*-\" in the location or description; a single \"%\" before a
-parenthesis; \":PROPERTIES:\" in the title; and a description line of only
-\":END:\", in any letter case and with surrounding blanks, which is dropped.
-The line written from that text is posted."
+parenthesis; \":PROPERTIES:\" in the title; a description line of only
+\":END:\", in any letter case and with surrounding blanks, which is dropped; and
+decoded non-ASCII text up to the highest Unicode character.  The line written
+from that text is posted."
   (pcase-dolist
       (`(,label ,line ,make-msg . ,args)
        '(("Percent before a parenthesis"
@@ -2536,7 +2711,20 @@ The line written from that text is posted."
          ("Blank-padded own-line end marker in description"
           "Notes"
           mu4e-autotask-test--request-msg
-          "Agenda\\n  :end: \\nNotes")))
+          "Agenda\\n  :end: \\nNotes")
+         ("Non-ASCII description"
+          "Café ÿ €"
+          mu4e-autotask-test--request-msg
+          "Café ÿ €")
+         ("Emoji title"
+          "* Sync \U0001F600"
+          mu4e-autotask-test--transformed-msg
+          "SUMMARY:Team meeting"
+          "SUMMARY:Sync \U0001F600")
+         ("Highest Unicode character in description"
+          "Sync \U0010FFFF"
+          mu4e-autotask-test--request-msg
+          "Sync \U0010FFFF")))
     (ert-info
      (label)
      (mu4e-autotask-test--with-rsvp

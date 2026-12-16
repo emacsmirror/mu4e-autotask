@@ -186,10 +186,10 @@ Acting on the message:
   =<2026-12-11 Fri 13:00-14:00>=.  The post is asynchronous: org-gcal reports a
   failure itself and adds the event's ID to the entry once posted.  Signals a
   =user-error=, before writing anything, if an argument is malformed, including
-  unsafe text such as a =#+= keyword line, a =%%(= diary sexp or an =:END:=
-  drawer marker; if org-gcal is not installed; or while an Org capture into
-  ORG-FILE is in progress.  See its docstring for the exact rules.  Call it
-  after any confirmation your action requires.
+  unsafe text such as a =#+= keyword line, a =%%(= diary sexp, an =:END:= drawer
+  marker, a control character or invalid UTF-8; if org-gcal is not installed; or
+  while an Org capture into ORG-FILE is in progress.  See its docstring for the
+  exact rules.  Call it after any confirmation your action requires.
 
 ** Example action functions
 

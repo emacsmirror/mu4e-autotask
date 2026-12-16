@@ -77,6 +77,23 @@ mu4e-autotask NEWS -- history of user-visible changes
     :<b>END</b>:, Local Variables: from Local&nbsp;Variables:, or a
     diary sexp from %<b>%</b>(, which Org's agenda would evaluate.
 
+*** Accepting an invitation with control or non-Unicode characters to record is refused
+    Emacs reads a file holding a NUL character as binary, without
+    decoding its text, and can read an otherwise 7-bit file holding an
+    ESC as ISO-2022, so recording an invitation whose title, location
+    or description held one could make the whole event file show
+    misdecoded.  ASCII control characters other than tab, line feed
+    and carriage return are now refused.  Raw bytes left undecoded
+    there, as from invalid UTF-8, and other characters outside
+    Unicode, as from a part declaring the Emacs-specific utf-8-emacs
+    charset, made Emacs ask for a coding system when saving the file,
+    and for raw bytes its raw-text default made the next visit decode
+    the whole file as Latin-1.  Accepting such an invitation now
+    signals an error before the RSVP is sent, as for one with
+    file-setting text, if
+    `mu4e-autotask-icalendar-event-target-function' returns a target
+    for it.  Declining it still sends the RSVP.
+
 *** Recording an event leaves the event file unsaved
     Recording an event saved the event file, and was refused when a
     buffer visiting it had unsaved changes.  org-gcal edits the entry
