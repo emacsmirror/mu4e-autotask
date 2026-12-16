@@ -487,11 +487,9 @@ They are in the form `mu4e-autotask-test--accept-warnings' returns."
        "Message sent, but the follow-up action failed: " failure)
      :error)))
 
-(defun mu4e-autotask-test--non-org-warnings (org-file)
-  "Return the warnings shown when recording into non-Org ORG-FILE is refused.
-They are in the form `mu4e-autotask-test--accept-warnings' returns."
-  (mu4e-autotask-test--follow-up-warnings
-   (format "Event Org file does not open in Org mode: %S" org-file)))
+(defun mu4e-autotask-test--non-org-refusal (org-file)
+  "Return the message refusing to record into non-Org ORG-FILE."
+  (format "Event Org file does not open in Org mode: %S" org-file))
 
 (defun mu4e-autotask-test--missing-directory ()
   "Return the name of a directory that does not exist.
@@ -749,6 +747,18 @@ target function maps every message to."
        (with-temp-file ,(nth 1 spec)
          (insert ,(nth 2 spec)))
        ,@body)))
+
+(defmacro mu4e-autotask-test--with-event-file (file-var &rest body)
+  "Run BODY in `mu4e-autotask-test--with-rsvp' with posts recorded.
+Bind FILE-VAR to a new empty temp org file for an event target.
+`org-gcal-post-at-point' records the entry into
+`mu4e-autotask-test--posted'."
+  (declare (indent 1) (debug (symbolp body)))
+  `(mu4e-autotask-test--with-rsvp
+     (let ((,file-var (mu4e-autotask-test--temp-file ".org")))
+       (cl-letf (((symbol-function 'org-gcal-post-at-point)
+                  #'mu4e-autotask-test--record-post))
+         ,@body))))
 
 (defun mu4e-autotask-test--accept-records (msg &optional choice)
   "Accept MSG through the RSVP flow, recording the event into a temp org file.
@@ -1145,6 +1155,401 @@ matches it."
        mu4e-view-actions
        :test #'equal)))))
 
+;;; Google Calendar events via org-gcal
+
+(ert-deftest mu4e-autotask-test-create-org-gcal-event-with-location ()
+  "An action can post a time range and a location without a description."
+  (mu4e-autotask-test--with-event-file file
+    (mu4e-autotask-create-org-gcal-event
+     (cons file "cal@example.com")
+     "Appointment"
+     "<2026-12-11 Fri 13:00-14:00>"
+     :location "10 Example Street")
+    (should
+     (equal
+      (string-lines mu4e-autotask-test--posted)
+      '("* Appointment"
+        ":PROPERTIES:"
+        ":calendar-id: cal@example.com"
+        ":LOCATION: 10 Example Street"
+        ":END:"
+        ":org-gcal:"
+        "<2026-12-11 Fri 13:00-14:00>"
+        ":END:")))))
+
+(ert-deftest
+    mu4e-autotask-test-create-org-gcal-event-checks-long-lines
+    ()
+  "Text checks pass a safe line of a million characters, which is posted.
+A pattern that loops over a line before its marker overflows the regexp
+stack on such a line."
+  (let ((long (make-string 1000000 ?x)))
+    (pcase-dolist (`(,label ,line ,title . ,options)
+                   `(("Long description line"
+                      ,long
+                      "Review"
+                      :description ,long)
+                     ("Long location line"
+                      ,(concat ":LOCATION: " long)
+                      "Review"
+                      :location ,long)
+                     ("Long title line"
+                      ,(concat "* Review " long)
+                      ,(concat "Review " long))))
+      (ert-info
+       (label)
+       (mu4e-autotask-test--with-event-file file
+         (apply #'mu4e-autotask-create-org-gcal-event
+                (cons file "cal@example.com")
+                title
+                "<2026-12-12 Sat 09:00-10:00>"
+                options)
+         (should
+          (string-prefix-p
+           (concat "* " title "\n") mu4e-autotask-test--posted))
+         (should
+          (member
+           line (string-lines mu4e-autotask-test--posted))))))))
+
+(ert-deftest
+    mu4e-autotask-test-create-org-gcal-event-drops-padded-end-lines
+    ()
+  "Description lines of only a padded :END:, in any letter case, are dropped."
+  (mu4e-autotask-test--with-event-file file
+    (mu4e-autotask-create-org-gcal-event
+     (cons file "cal@example.com")
+     "Review"
+     "<2026-12-12 Sat 09:00-10:00>"
+     :description "Line1\n  :END:\n:END: \n\t:end:\t\nLine2")
+    (should
+     (equal
+      (string-lines mu4e-autotask-test--posted)
+      '("* Review"
+        ":PROPERTIES:"
+        ":calendar-id: cal@example.com"
+        ":END:"
+        ":org-gcal:"
+        "<2026-12-12 Sat 09:00-10:00>"
+        ""
+        "Line1"
+        "Line2"
+        ":END:")))))
+
+(ert-deftest mu4e-autotask-test-create-org-gcal-event-timestamp-shapes
+    ()
+  "An action can post a lone date or time, or a range of two timestamps.
+Those without day names are gnus-icalendar's literal output: a lone date for an
+all-day event, and for a multi-day one a range whose ends carry a time except
+where the event starts or ends at midnight."
+  (dolist (timestamp
+           '("<2026-12-11>"
+             "<2026-12-11>--<2026-12-13>"
+             ;; org-gcal posts these two with a different interval
+             ;; than the invitation's: #32 and #33.
+             "<2026-12-11 13:00>--<2026-12-12>"
+             "<2026-12-11>--<2026-12-12 14:00>"
+             "<2026-12-11 13:00>--<2026-12-12 14:00>"
+             "<2026-12-11 Fri 13:00>"
+             "<2026-12-11 Fri 13:00>--<2026-12-12 Sat 14:00>"))
+    (ert-info
+     (timestamp)
+     (mu4e-autotask-test--with-event-file file
+       (mu4e-autotask-create-org-gcal-event
+        (cons file "cal@example.com") "Conference" timestamp)
+       (should
+        (equal
+         (nth
+          5 (string-lines mu4e-autotask-test--posted))
+         timestamp))))))
+
+(ert-deftest
+    mu4e-autotask-test-create-org-gcal-event-flattens-title-newlines
+    ()
+  "An action's event title has its lines trimmed and joined with \", \".
+Empty lines are dropped, so line breaks at either end add no comma."
+  (mu4e-autotask-test--with-event-file file
+    (mu4e-autotask-create-org-gcal-event
+     (cons file "cal@example.com")
+     "\n  Appointment \r\nfollow-up\nRoom 4\n  "
+     "<2026-12-11 Fri 13:00-14:00>")
+    (should
+     (equal
+      (car (string-lines mu4e-autotask-test--posted))
+      "* Appointment, follow-up, Room 4"))))
+
+(ert-deftest
+    mu4e-autotask-test-create-org-gcal-event-unknown-keyword-errors
+    ()
+  "A misspelled keyword to the event helper signals an error and posts nothing."
+  (mu4e-autotask-test--with-event-file file
+    (should
+     (equal
+      (cdr
+       (should-error
+        (mu4e-autotask-create-org-gcal-event
+         (cons file "cal@example.com")
+         "Appointment"
+         "<2026-12-11 Fri 13:00-14:00>"
+         :locaton "10 Example Street")))
+      '("Keyword argument :locaton not one of (:location :description)")))
+    (should-not mu4e-autotask-test--posted)))
+
+(ert-deftest
+    mu4e-autotask-test-create-org-gcal-event-malformed-arguments-refused
+    ()
+  "Malformed event helper arguments signal a `user-error' before any write.
+The message names the argument at fault, the target file is not visited
+and nothing is posted.  This holds with case folding off."
+  (mu4e-autotask-test--with-event-file file
+    (let*
+        ((range "<2026-12-11 Fri 13:00-14:00>")
+         (valid-target (cons file "cal@example.com"))
+         (keyword-line "\t#+property: ARCHIVE /tmp/x::")
+         (local-variables-line "/* Local Variables: */")
+         (local-variables-timestamp "<2026-12-11 Local Variables:>")
+         (file-setting
+          "Event text must not set file-wide settings: %S")
+         (drawer-end
+          "Event text must not hold an :END: that org-gcal misreads: %S")
+         (diary-sexp
+          "Event text must not hold an Org diary sexp: %S"))
+      (pcase-dolist
+          (`(,label ,refusal ,target ,title ,timestamp . ,options)
+           (append
+            (mapcar
+             (pcase-lambda (`(,label ,target ,refusal))
+               (list label refusal target "Appointment" range))
+             (mu4e-autotask-test--malformed-targets file))
+            (mapcar
+             (pcase-lambda (`(,label ,title))
+               (list
+                label
+                (format
+                 "Event title must be a string with a non-blank line: %S"
+                 title)
+                valid-target title range))
+             '(("Nil title" nil)
+               ("Non-string title" 10)
+               ("Empty title" "")
+               ("Blank title" " \n ")))
+            (mapcar
+             (pcase-lambda (`(,label ,timestamp))
+               (list
+                label
+                (format
+                 (concat
+                  "Event time must be one active Org timestamp "
+                  "or range, no repeater: %S")
+                 timestamp)
+                valid-target "Appointment" timestamp))
+             `(("Nil timestamp" nil)
+               ("Not a timestamp" "tomorrow")
+               ("Inactive timestamp" "[2026-12-11 Fri 13:00]")
+               ("Text after the timestamp" ,(concat range " x"))
+               ("Two timestamps"
+                "<2026-12-11 Fri 13:00-14:00>\n<2026-12-12 Sat 13:00-14:00>")
+               ("Repeater" "<2026-12-11 Fri 13:00-14:00 +1w>")
+               ("Upper-case repeater unit"
+                "<2026-12-11 Fri 13:00-14:00 +1W>")
+               ("Trailing blank" ,(concat range " "))
+               ("Bracket-closed" "<2026-12-11 Fri 13:00]")
+               ("Inactive range end"
+                "<2026-12-11 Fri>--[2026-12-12 Sat]")
+               ("Bracket-closed range start"
+                "<2026-12-11 Fri]--<2026-12-12 Sat>")
+               ("Diary timestamp" "<%%(diary-float t 4 2)>")
+               ("Repeater with a one-digit day"
+                "<2026-12-1 Fri +1w>")))
+            `(("Non-string location"
+               "Event location must be a string: 10"
+               ,valid-target
+               "Appointment"
+               ,range
+               :location 10)
+              ("Non-string description"
+               "Event description must be a string: 10"
+               ,valid-target
+               "Appointment"
+               ,range
+               :description 10))
+            (mapcar
+             (pcase-lambda (`(,label
+                              ,refusal
+                              ,text
+                              ,title
+                              ,timestamp
+                              .
+                              ,options))
+               `(,label
+                 ,(format refusal text)
+                 ,valid-target
+                 ,title
+                 ,timestamp
+                 ,@options))
+             `(("File variables title"
+                ,file-setting
+                "Sync -*- mode: text -*-"
+                "Sync -*- mode: text -*-"
+                ,range)
+               ("Tab-indented Org keyword line in description"
+                ,file-setting
+                ,keyword-line
+                "Appointment"
+                ,range
+                :description ,(concat "Agenda\n" keyword-line))
+               ("Local variables line in location"
+                ,file-setting
+                ,local-variables-line
+                "Appointment"
+                ,range
+                :location ,(concat "Room 5\n" local-variables-line))
+               ("Local variables in timestamp"
+                ,file-setting
+                ,local-variables-timestamp
+                "Appointment"
+                ,local-variables-timestamp)
+               ("End marker in location"
+                ,drawer-end
+                "Room :END: 5"
+                "Appointment"
+                ,range
+                :location "Room :END: 5")
+               ("Lower-case end marker on a location line"
+                ,drawer-end
+                ":end:"
+                "Appointment"
+                ,range
+                :location "Room 5\n:end:")
+               ("End marker in timestamp"
+                ,drawer-end
+                "<2026-12-11 Fri 13:00-14:00 :END:>"
+                "Appointment"
+                "<2026-12-11 Fri 13:00-14:00 :END:>")
+               ("Lower-case end marker in timestamp"
+                ,drawer-end
+                "<2026-12-11 Fri 13:00 :end:>"
+                "Appointment"
+                "<2026-12-11 Fri 13:00 :end:>")
+               ("End marker in title"
+                ,drawer-end
+                "Sync :END: notes"
+                "Sync :END: notes"
+                ,range)
+               ("Lower-case end marker on a title line"
+                ,drawer-end
+                ":end:"
+                "Sync\n:end:"
+                ,range)
+               ("Diary sexp line in description"
+                ,diary-sexp
+                "%%(ignore)"
+                "Appointment"
+                ,range
+                :description "Agenda\n%%(ignore)")
+               ("Diary sexp timestamp in title"
+                ,diary-sexp
+                "Sync <%%(ignore)>"
+                "Sync <%%(ignore)>"
+                ,range)
+               ("Diary sexp timestamp in location"
+                ,diary-sexp
+                "Room <%%(ignore)>"
+                "Appointment"
+                ,range
+                :location "Room <%%(ignore)>")
+               ("Diary sexp in timestamp"
+                ,diary-sexp
+                "<2026-12-11 %%(ignore)>"
+                "Appointment"
+                "<2026-12-11 %%(ignore)>")
+               ("Diary sexp ending a long description line"
+                ,diary-sexp
+                ,(concat (make-string 197 ?x) "...")
+                "Appointment"
+                ,range
+                :description ,(concat (make-string 300 ?x) "%%(ignore)"))
+               ("End marker leading a description line"
+                ,drawer-end
+                "  :END: see agenda"
+                "Appointment"
+                ,range
+                :description "Agenda\n  :END: see agenda")
+               ("Inline end marker in description"
+                ,drawer-end
+                "Bring the :end: marker"
+                "Appointment"
+                ,range
+                :description "Agenda\n:END:\nBring the :end: marker")
+               ("Inline end marker on a starred description line"
+                ,drawer-end
+                "* Bring the :END: marker"
+                "Appointment"
+                ,range
+                :description "Agenda\n* Bring the :END: marker")))))
+        (ert-info
+         (label)
+         (should
+          (equal
+           (cdr
+            (should-error
+             (let ((case-fold-search nil)
+                   (default-directory
+                    (mu4e-autotask-test--missing-directory)))
+               (apply #'mu4e-autotask-create-org-gcal-event
+                      target
+                      title
+                      timestamp
+                      options))
+             :type 'user-error))
+           (list refusal)))
+         (should-not (find-buffer-visiting file))
+         (should-not mu4e-autotask-test--posted))))))
+
+(ert-deftest
+    mu4e-autotask-test-create-org-gcal-event-non-org-file-refused
+    ()
+  "A target file that does not open in Org mode is refused before any write.
+No buffer is left visiting the file."
+  (mu4e-autotask-test--with-event-file file
+    (write-region mu4e-autotask-test--text-mode-cookie nil file)
+    (should
+     (equal
+      (cdr
+       (should-error
+        (mu4e-autotask-create-org-gcal-event
+         (cons file "cal@example.com")
+         "Appointment"
+         "<2026-12-11 Fri 13:00-14:00>")
+        :type 'user-error))
+      (list (mu4e-autotask-test--non-org-refusal file))))
+    (should-not mu4e-autotask-test--posted)
+    (should-not (find-buffer-visiting file))
+    (should
+     (equal
+      (with-temp-buffer
+        (insert-file-contents file)
+        (buffer-string))
+      mu4e-autotask-test--text-mode-cookie))))
+
+(ert-deftest
+    mu4e-autotask-test-create-org-gcal-event-without-org-gcal-refused
+    ()
+  "Without org-gcal the event helper signals a `user-error' before any write."
+  (mu4e-autotask-test--with-rsvp
+    (let ((file (mu4e-autotask-test--temp-file ".org")))
+      (mu4e-autotask-test--without-org-gcal
+        (should
+         (equal
+          (cdr
+           (should-error
+            (mu4e-autotask-create-org-gcal-event
+             (cons file "cal@example.com")
+             "Appointment"
+             "<2026-12-11 Fri 13:00-14:00>")
+            :type 'user-error))
+          '("Recording the event requires org-gcal"))))
+      (should-not (find-buffer-visiting file)))))
+
 ;;; iCalendar RSVP
 
 (ert-deftest mu4e-autotask-test-icalendar-gate-prompts-and-quit-bails
@@ -1251,23 +1656,26 @@ Skipped once org-gcal is loaded, as `require' would then not load the fake."
 
 (defconst mu4e-autotask-test--unrecordable-invitations
   '(("Recurring"
-     "Cannot record a recurring event with org-gcal"
+     ("Cannot record a recurring event with org-gcal")
      mu4e-autotask-test--recurring-msg)
     ("File-setting text"
-     "Event text must not set file-wide settings"
+     ("Event text must not set file-wide settings: %S"
+      "#+ARCHIVE: /tmp/x::")
      mu4e-autotask-test--request-msg
      "#+ARCHIVE: /tmp/x::")
     ("Diary sexp text"
-     "Event text must not hold an Org diary sexp"
+     ("Event text must not hold an Org diary sexp: %S"
+      "Agenda: see <%%(ignore)>")
      mu4e-autotask-test--request-msg
      "Agenda: see <%%(ignore)>")
     ("Drawer-end text"
-     "Event text must not hold an :END: that org-gcal misreads"
+     ("Event text must not hold an :END: that org-gcal misreads: %S"
+      ":END: see agenda")
      mu4e-autotask-test--request-msg
      "Agenda\\n:END: see agenda"))
   "Rows (LABEL REFUSAL MAKE-MSG . ARGS) of invitations whose events are refused.
-REFUSAL is the message refusing to record the event.  MAKE-MSG applied to ARGS
-returns the fake message.")
+REFUSAL is the `format' string and arguments of the message refusing to record
+the event.  MAKE-MSG applied to ARGS returns the fake message.")
 
 (defun mu4e-autotask-test--should-refuse-recording (msg refusal)
   "Assert accepting MSG, also tentatively, with a target signals REFUSAL first.
@@ -1332,7 +1740,7 @@ events, and some text must not be written into the event file."
      (label)
      (mu4e-autotask-test--with-rsvp
        (mu4e-autotask-test--should-refuse-recording
-        (apply make-msg args) refusal)))))
+        (apply make-msg args) (apply #'format refusal))))))
 
 (ert-deftest
     mu4e-autotask-test-icalendar-unrecordable-target-nil-sends
@@ -1926,44 +2334,21 @@ sent.  Saving would save the user's edits too."
              (org-capture-kill)))))))
 
 (ert-deftest mu4e-autotask-test-icalendar-malformed-target-refused ()
-  "A malformed event target is refused after the send, before any write.
-The refusal surfaces as the follow-up warning naming the part at fault, with
-the target file not visited and nothing posted."
+  "The event helper's refusal of a target arrives as the follow-up warning.
+It comes after the send, with nothing posted.  The helper's own tests cover
+each malformed part."
   (mu4e-autotask-test--with-target-file (msg org-file "")
-    (pcase-dolist (`(,label ,target ,refusal)
-                   (mu4e-autotask-test--malformed-targets org-file))
-      (ert-info
-       (label)
-       (let* ((mu4e-autotask-icalendar-event-target-function
-               (lambda (_msg) target))
-              (warnings
-               (let ((default-directory
-                      (mu4e-autotask-test--missing-directory)))
-                 (mu4e-autotask-test--accept-warnings msg))))
-         (should
-          (equal
-           warnings (mu4e-autotask-test--follow-up-warnings refusal)))
-         (should-not (find-buffer-visiting org-file))
-         (should-not mu4e-autotask-test--posted))))))
-
-(ert-deftest mu4e-autotask-test-icalendar-non-org-file-refused ()
-  "Recording refuses a target file that does not open in Org mode.
-The refusal surfaces as the follow-up warning, with no buffer left visiting
-the file, the file unchanged and nothing posted."
-  (mu4e-autotask-test--with-target-file
-      (msg org-file mu4e-autotask-test--text-mode-cookie)
-    (should
-     (equal
-      (mu4e-autotask-test--accept-warnings msg)
-      (mu4e-autotask-test--non-org-warnings org-file)))
-    (should-not (find-buffer-visiting org-file))
-    (should
-     (equal
-      (with-temp-buffer
-        (insert-file-contents org-file)
-        (buffer-string))
-      mu4e-autotask-test--text-mode-cookie))
-    (should-not mu4e-autotask-test--posted)))
+    (pcase-let ((`(,_label ,target ,refusal)
+                 (assoc
+                  "Line break in calendar ID"
+                  (mu4e-autotask-test--malformed-targets org-file))))
+      (let ((mu4e-autotask-icalendar-event-target-function
+             (lambda (_msg) target)))
+        (should
+         (equal
+          (mu4e-autotask-test--accept-warnings msg)
+          (mu4e-autotask-test--follow-up-warnings refusal)))
+        (should-not mu4e-autotask-test--posted)))))
 
 (ert-deftest
     mu4e-autotask-test-icalendar-non-org-file-keeps-open-buffer
@@ -1976,7 +2361,8 @@ Nothing is written to that buffer or posted."
       (should
        (equal
         (mu4e-autotask-test--accept-warnings msg)
-        (mu4e-autotask-test--non-org-warnings org-file)))
+        (mu4e-autotask-test--follow-up-warnings
+         (mu4e-autotask-test--non-org-refusal org-file))))
       (should (buffer-live-p buffer))
       (should (eq (find-buffer-visiting org-file) buffer))
       (should
@@ -1998,93 +2384,109 @@ in the title, or in the description other than on a line of its own; any
 comes before the RSVP is sent.  This holds with case folding off."
   (pcase-dolist
       (`(,refusal . ,rows)
-       '(("Event text must not set file-wide settings"
+       '(("Event text must not set file-wide settings: %S"
           ("Archive keyword on the first line"
+           "#+ARCHIVE: /tmp/x::"
            mu4e-autotask-test--request-msg
            "#+ARCHIVE: /tmp/x::\\nNotes")
           ("Indented lowercase property"
+           "  #+property: ARCHIVE /tmp/x::"
            mu4e-autotask-test--request-msg
            "Agenda\\n  #+property: ARCHIVE /tmp/x::")
-          ;; Emacs 31's iCalendar parser drops the text up to a
-          ;; tab, so only older versions pass the tab through.
-          ("Tab-indented keyword"
-           mu4e-autotask-test--request-msg
-           "Agenda\\n\t#+ARCHIVE: /tmp/x::")
           ("Block keyword line"
+           "#+begin_quote"
            mu4e-autotask-test--request-msg
            "Agenda\\n#+begin_quote")
           ("Local variables block with prefix and suffix"
+           "/* Local Variables: */"
            mu4e-autotask-test--request-msg
            "/* Local Variables: */\\n/* mode: text */")
           ("Lowercase block the drawer end closes"
+           ":local variables:"
            mu4e-autotask-test--request-msg
            "Agenda\\n:local variables:\\n:mode: text")
           ("Local variables title"
+           "Local Variables:"
            mu4e-autotask-test--transformed-msg
            "SUMMARY:Team meeting"
            "SUMMARY:Local Variables:")
           ("Lowercase local variables location line"
+           "local variables:"
            mu4e-autotask-test--transformed-msg
            "LOCATION:Room 5"
            "LOCATION:Room 5\\\\nlocal variables:")
           ("File variables title"
+           "Sync -*- mode: text -*-"
            mu4e-autotask-test--transformed-msg
            "SUMMARY:Team meeting"
            "SUMMARY:Sync -*- mode: text -*-")
           ("Lone file variables marker title"
+           "Sync -*- weekly"
            mu4e-autotask-test--transformed-msg
            "SUMMARY:Team meeting"
            "SUMMARY:Sync -*- weekly")
           ("File variables Subject"
+           "Sync -*- mode: text -*-"
            mu4e-autotask-test--no-summary-msg
            "Sync -*- mode: text -*-"))
-         ("Event text must not hold an Org diary sexp"
+         ("Event text must not hold an Org diary sexp: %S"
           ("Diary sexp line in description"
+           "%%(ignore)"
            mu4e-autotask-test--request-msg
            "Agenda\\n%%(ignore)")
           ("Diary sexp mid-line in description"
+           "Up 5%%(est.)"
            mu4e-autotask-test--request-msg
            "Up 5%%(est.)")
           ("Diary sexp timestamp in title"
+           "Sync <%%(ignore)>"
            mu4e-autotask-test--transformed-msg
            "SUMMARY:Team meeting"
            "SUMMARY:Sync <%%(ignore)>")
           ("Bare diary sexp in title"
+           "Sync %%(ignore)"
            mu4e-autotask-test--transformed-msg
            "SUMMARY:Team meeting"
            "SUMMARY:Sync %%(ignore)")
           ("Diary sexp timestamp in location"
+           "Room <%%(ignore)>"
            mu4e-autotask-test--transformed-msg
            "LOCATION:Room 5"
            "LOCATION:Room <%%(ignore)>")
           ("Diary sexp Subject"
+           "Sync <%%(ignore)>"
            mu4e-autotask-test--no-summary-msg
            "Sync <%%(ignore)>"))
-         ("Event text must not hold an :END: that org-gcal misreads"
+         ("Event text must not hold an :END: that org-gcal misreads: %S"
           ("End marker in location"
+           "Room :end: 5"
            mu4e-autotask-test--transformed-msg
            "LOCATION:Room 5"
            "LOCATION:Room :end: 5")
           ("End marker in title"
+           "Sync :End: notes"
            mu4e-autotask-test--transformed-msg
            "SUMMARY:Team meeting"
            "SUMMARY:Sync :End: notes")
           ("Indented lowercase end marker leading a description line"
+           "  :end: see agenda"
            mu4e-autotask-test--request-msg
            "Agenda\\n  :end: see agenda")
           ("Inline end marker in description"
+           "Bring the :END: marker"
            mu4e-autotask-test--request-msg
            "Bring the :END: marker")
           ("End marker Subject"
+           "Sync :end: notes"
            mu4e-autotask-test--no-summary-msg
            "Sync :end: notes"))))
-    (pcase-dolist (`(,label ,make-msg . ,args) rows)
+    (pcase-dolist (`(,label ,text ,make-msg . ,args) rows)
       (ert-info
        (label)
        (mu4e-autotask-test--with-rsvp
          (let ((case-fold-search nil))
            (mu4e-autotask-test--should-refuse-recording
-            (apply make-msg args) refusal)))))))
+            (apply make-msg args) (format refusal text))))))))
 
 (ert-deftest
     mu4e-autotask-test-icalendar-unsafe-text-boundaries-recorded

@@ -95,6 +95,11 @@ mu4e-autotask NEWS -- history of user-visible changes
 
 ** New Features
 
+*** New action helper `mu4e-autotask-create-org-gcal-event'
+    Post an event to Google Calendar from a rule using an Org file and
+    calendar ID, a title, a single Org timestamp or time range, and
+    optional :location and :description keywords.
+
 *** New action helper `mu4e-autotask-browse-html-url-matching'
     Browses and returns the URL captured by REGEXP in the current
     message's text/html body, decoded from its transfer encoding and

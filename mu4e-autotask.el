@@ -36,9 +36,11 @@
 ;; dispatcher as a mu4e view action.
 ;;
 ;; The package also provides building blocks for action functions: helpers to
-;; read a message's raw text, MIME-part bodies, and attachments, plus an
+;; read a message's raw text, MIME-part bodies, and attachments; an
 ;; `mu4e-autotask-email-template' struct and `mu4e-autotask-send-email' for
-;; composing and sending templated outgoing mail.
+;; composing and sending templated outgoing mail; and
+;; `mu4e-autotask-create-org-gcal-event' for posting an event to Google Calendar
+;; via org-gcal.
 ;;
 ;; Calendar invitations (messages mu flags `calendar') that no rule matches
 ;; are handled by a built-in RSVP flow when `mu4e-autotask-handle-icalendar'
@@ -59,6 +61,7 @@
 ;; is a macro that needs compile-time availability, so a deferred require
 ;; would buy nothing and complicate byte-compilation.
 (require 'gnus-icalendar)
+(require 'org-element)
 (require 'mm-decode)
 (require 'mml)
 (require 'message)
@@ -118,32 +121,19 @@ meeting organizer, and confirm before sending."
 Called with the mu4e message plist; returns a cons (ORG-FILE . CALENDAR-ID):
 the org-gcal file the event entry is appended to and the Google calendar id
 \(the calendar's email-address form) it is posted to, or nil to skip event
-creation for that message.  ORG-FILE names a file that opens in Org mode, not a
-directory, and CALENDAR-ID is non-empty, without whitespace or control
-characters.  The entry is appended to the file's buffer and left unsaved there,
-as org-gcal leaves its own edits.  Recording is refused, with a warning after
-the RSVP has been sent, for a malformed target and while an org-capture into the
-file is open, as aborting that capture can delete the entry.  When the variable
-itself is nil, the built-in invitation handler only sends the RSVP reply and
-never records events.  Recording an event requires org-gcal, which is loaded on
-first use and is not a declared package dependency.  Declined invitations never
-create events, and the function is not called for them.  Accepting, also
-tentatively, an invitation with a recurrence rule (RRULE) signals an error,
-before the RSVP is sent, if the function returns a target for it, as org-gcal
-cannot create recurring events.  So does accepting one whose text Emacs or Org
-would read as settings for the whole event file, or text like it: a description
-line whose first non-blank characters are \"#+\"; \"Local Variables:\" in any
-letter case in the title, location or description; or \"-*-\" in the title.  So
-does accepting one whose title, location or description holds \"%%(\", which
-Org's agenda can evaluate as a diary sexp, running its Lisp without asking.  So
-does accepting one with \":END:\", in any letter case, in the title or location,
-or in the description other than on a line of its own, which org-gcal can
-misread as the end of a drawer.  The checks read the invitation's text.  With
-`org-gcal-strip-html-descriptions' on for the target calendar, after posting the
-event org-gcal rewrites the description from Google's copy converted from HTML
-to plain text, which can form text the checks would refuse, such as \":END:\"
-from \":<b>END</b>:\", \"Local Variables:\" from \"Local&nbsp;Variables:\", or a
-diary sexp from \"%<b>%</b>(\", which Org's agenda can evaluate.
+creation for that message.  When the variable itself is nil, the built-in
+invitation handler only sends the RSVP reply and never records events.
+Recording goes through `mu4e-autotask-create-org-gcal-event', which see, and
+requires org-gcal, which is loaded on first use and is not a declared package
+dependency.  If the function returns a target, an error is signaled and the RSVP
+is not sent when accepting, also tentatively, an invitation with a recurrence
+rule (RRULE), as org-gcal cannot create recurring events, or one whose title,
+location or description holds text that `mu4e-autotask-create-org-gcal-event'
+refuses as unsafe, and when org-gcal is not installed.  Any other refusal from
+`mu4e-autotask-create-org-gcal-event', such as for a malformed target or an Org
+capture into the file in progress, is shown as a warning after the RSVP has been
+sent.  Declined invitations never create events, and the function is not called
+for them.
 
 For example:
 
@@ -666,7 +656,7 @@ run, work as `mu4e-autotask-do-send-email' describes."
       (mml-attach-file attachment))
     (mu4e-autotask-do-send-email to success-fn)))
 
-;;; iCalendar RSVP
+;;; Google Calendar events via org-gcal
 
 (declare-function org-gcal-post-at-point "org-gcal")
 ;; Value-less declarations: org-gcal is a soft dependency loaded at use time.
@@ -674,6 +664,367 @@ run, work as `mu4e-autotask-do-send-email' describes."
 ;; loading it, let-binds them.
 (defvar org-gcal-drawer-name)
 (defvar org-gcal-calendar-id-property)
+
+(defun mu4e-autotask--trailing-run-start (text chars)
+  "Return where the run of CHARS that ends TEXT starts.
+CHARS is a list of characters.  Return the length of TEXT if it does not end
+in one of them."
+  ;; Scan back by hand: a search anchored at the end, such as "\n+\\'", would
+  ;; retry at every character of an interior run, in time quadratic in its
+  ;; length.
+  (let ((end (length text)))
+    (while (and (> end 0) (memq (aref text (1- end)) chars))
+      (setq end (1- end)))
+    end))
+
+(defun mu4e-autotask--trim-blanks (line)
+  "Return LINE without leading and trailing blanks, or nil if it is all blank."
+  (when-let* ((start (string-match-p "[^ \t]" line)))
+    (substring line
+               start
+               (mu4e-autotask--trailing-run-start line '(?\s ?\t)))))
+
+(defun mu4e-autotask--join-lines (text)
+  "Return the lines of TEXT trimmed of blanks and joined with \", \".
+Empty lines are dropped, so a line break at either end adds no comma.
+Return nil if TEXT is nil or all its lines are empty."
+  (when-let* ((lines
+               (and text
+                    (delq
+                     nil
+                     (mapcar
+                      #'mu4e-autotask--trim-blanks
+                      (split-string text "[\r\n]+" t))))))
+    (mapconcat #'identity lines ", ")))
+
+(defun mu4e-autotask--sanitize-drawer-line (line)
+  "Return LINE made safe for an org-gcal drawer, or nil to drop it.
+Drop a line that would close the drawer early; escape a column-zero heading
+star with org-gcal's ✱ convention, which its drawer reader converts back to
+*, so descriptions round-trip losslessly."
+  ;; Org closes drawers case-insensitively regardless of user
+  ;; configuration, so the `:END:' match must not depend on the ambient
+  ;; `case-fold-search'.
+  (let ((case-fold-search t))
+    (cond
+     ((string-match-p "^[ \t]*:END:[ \t]*$" line)
+      nil)
+     ((string-prefix-p "*" line)
+      (concat "✱" (substring line 1)))
+     (t
+      line))))
+
+(defun mu4e-autotask--sanitize-drawer-text (text)
+  "Return TEXT safe to insert inside an org-gcal drawer."
+  ;; A trailing newline, also one left by dropping the lines after it,
+  ;; would leave a blank line before the drawer's `:END:' with the caller's
+  ;; own newline; trim it.  Interior blank lines are intentional and kept.
+  (let ((kept
+         (mapconcat #'identity
+                    (delq
+                     nil
+                     (mapcar
+                      #'mu4e-autotask--sanitize-drawer-line
+                      (split-string text "\n")))
+                    "\n")))
+    (substring kept
+               0
+               (mu4e-autotask--trailing-run-start kept '(?\n)))))
+
+(defun mu4e-autotask--line-matching (regexp &rest texts)
+  "Return the first line of TEXTS that REGEXP matches, or nil.
+TEXTS are searched in order, skipping nil ones.  Matching each line on its
+own, rather than with a pattern such as \"^.*X.*\", keeps a very long line
+from overflowing the regexp stack."
+  (seq-some
+   (lambda (text)
+     (and text
+          (seq-find
+           (apply-partially #'string-match-p regexp)
+           (string-lines text))))
+   texts))
+
+(defun mu4e-autotask--file-setting-line
+    (title timestamp location description)
+  "Return event text that resembles Emacs or Org file settings, or nil.
+TITLE, TIMESTAMP, LOCATION and DESCRIPTION are the text an event's Org entry
+is written from; LOCATION and DESCRIPTION may be nil.  Org reads some keyword
+lines, such as \"#+ARCHIVE:\" and \"#+PROPERTY:\", anywhere in a file as
+settings for the whole file; any DESCRIPTION line whose first non-blank
+characters are \"#+\" counts.  Emacs reads file-local variables from
+\"Local Variables:\", in any letter case and after any prefix, near the end of a
+file, and from \"-*-\" on its first line, which the heading made from TITLE is
+in an empty file.  The heading, the location property line and the timestamp
+line cannot start with \"#+\".  Return TITLE if it holds \"-*-\", else a line at
+fault."
+  (let ((case-fold-search t))
+    (or (and (string-search "-*-" title) title)
+        (mu4e-autotask--line-matching "^[ \t]*#\\+" description)
+        (mu4e-autotask--line-matching "Local Variables:"
+                                      title
+                                      location
+                                      timestamp
+                                      description))))
+
+(defun mu4e-autotask--kept-drawer-end-line-p (line)
+  "Return non-nil if LINE holds \":END:\" and is kept in an org-gcal drawer.
+Letter case is matched as `case-fold-search' says."
+  (and (string-match-p ":END:" line)
+       (mu4e-autotask--sanitize-drawer-line line)))
+
+(defun mu4e-autotask--drawer-end-line
+    (title timestamp location description)
+  "Return event text that org-gcal could misread as a drawer end, or nil.
+TITLE, TIMESTAMP, LOCATION and DESCRIPTION are the text an event's Org entry
+is written from; LOCATION and DESCRIPTION may be nil.  org-gcal posts the
+drawer text from the timestamp line up to the first \":END:\" as the
+description, even mid-line, so one in TIMESTAMP replaces the description with
+timestamp text, and one in DESCRIPTION cuts it there, in the event and in the
+drawer org-gcal rewrites after a successful post.  That rewrite ends the
+property drawer at the first \":END:\" after a \":PROPERTIES:\", searching
+from the heading, which unlinks the entry from its event if it comes too
+early.  Both searches follow the event buffer's `case-fold-search', which
+ignores letter case by default.  In TITLE only an \":END:\" after a
+\":PROPERTIES:\" comes too early, but any counts, so as not to depend on the
+order of that search.  So return the first line of TITLE, LOCATION or TIMESTAMP
+holding \":END:\", or of DESCRIPTION other than one of only \":END:\", which is
+dropped from the entry.  An \":END:\" that forms only when org-gcal removes HTML
+tags from the description it writes back, under
+`org-gcal-strip-html-descriptions', is not caught."
+  (let ((case-fold-search t))
+    (or (mu4e-autotask--line-matching ":END:"
+                                      title
+                                      location
+                                      timestamp)
+        (and description
+             (seq-find
+              #'mu4e-autotask--kept-drawer-end-line-p
+              (string-lines description))))))
+
+(defun mu4e-autotask--unsafe-text-refusal
+    (title timestamp location description)
+  "Return why event text is unsafe to record, or nil.
+TITLE, TIMESTAMP, LOCATION and DESCRIPTION are the text an event's Org entry
+is written from; LOCATION and DESCRIPTION may be nil.  Each check is a
+function of the four, returning the text at fault, or a regexp matched
+against their lines.  The message quotes the first text at fault, cut to 200
+columns ending in \"...\" if longer."
+  (seq-some
+   (pcase-lambda (`(,check . ,refusal))
+     (when-let* ((text
+                  (if (stringp check)
+                      (mu4e-autotask--line-matching check
+                                                    title
+                                                    location
+                                                    timestamp
+                                                    description)
+                    (funcall check
+                             title
+                             timestamp
+                             location
+                             description))))
+       (format refusal
+               (truncate-string-to-width text 200 nil nil "..."))))
+   '((mu4e-autotask--file-setting-line
+      . "Event text must not set file-wide settings: %S")
+     (mu4e-autotask--drawer-end-line
+      .
+      "Event text must not hold an :END: that org-gcal misreads: %S")
+     ;; Org's agenda evaluates a line starting with "%%(" or "&%%(", and a
+     ;; "<%%(...)>" timestamp anywhere in an entry, as Lisp without asking.
+     ("%%(" . "Event text must not hold an Org diary sexp: %S"))))
+
+(defun mu4e-autotask--org-gcal-available-p ()
+  "Return non-nil when org-gcal can be used to record an event.
+Load it on demand, letting a load failure propagate: NOERROR covers org-gcal
+being absent, but once it is findable a broken install signals from inside
+the load, and that error names the missing dependency, which the caller\='s
+generic message cannot.  The `fboundp' fallback covers environments where the
+function exists without the package \(e.g. a test stub)."
+  (or (require 'org-gcal nil t) (fboundp 'org-gcal-post-at-point)))
+
+(defun mu4e-autotask--require-org-gcal ()
+  "Load org-gcal, signaling a `user-error' when it is absent.
+A broken org-gcal install signals its own load error instead, naming the
+dependency at fault."
+  (unless (mu4e-autotask--org-gcal-available-p)
+    (user-error "Recording the event requires org-gcal")))
+
+(defun mu4e-autotask--event-buffer (org-file)
+  "Return the buffer visiting ORG-FILE, to append an event entry to.
+Signal a `user-error' if ORG-FILE does not open in Org mode, killing the
+buffer if it was visited only for that check."
+  (let* ((existing (buffer-list))
+         (buffer (find-file-noselect org-file)))
+    (unless (with-current-buffer buffer
+              (derived-mode-p 'org-mode))
+      (unless (memq buffer existing)
+        (kill-buffer buffer))
+      (user-error "Event Org file does not open in Org mode: %S"
+                  org-file))
+    buffer))
+
+(defun mu4e-autotask--single-active-timestamp-p (timestamp)
+  "Return non-nil if TIMESTAMP is one active Org timestamp or range alone.
+Parse it as org-gcal does.  A repeater makes it nil, as org-gcal would post
+only the first occurrence.  So does a square bracket, as org-gcal posts a
+drawer timestamp line that does not end in `>' as part of the description.
+So does a parse error, which Org 9.6's parser signals for some malformed
+timestamps instead of returning nil."
+  (and
+   (stringp timestamp)
+   (not (string-match-p "[][]" timestamp))
+   (with-temp-buffer
+     (insert timestamp)
+     (goto-char (point-min))
+     ;; Org's parser matches a repeater unit by `case-fold-search', t
+     ;; by default; do not let a caller's binding decide.
+     (let ((case-fold-search t))
+       (when-let* ((parsed
+                    (ignore-errors
+                      (org-element-timestamp-parser))))
+         (and (memq
+               (org-element-property :type parsed)
+               '(active active-range))
+              (equal
+               (org-element-property :raw-value parsed) timestamp)
+              (not (org-element-property :repeater-type parsed))))))))
+
+;;;###autoload
+(cl-defun
+ mu4e-autotask-create-org-gcal-event
+ (target title timestamp &key location description)
+ "Post an event with TITLE and TIMESTAMP to TARGET via org-gcal.
+TARGET is a cons (ORG-FILE . CALENDAR-ID) of strings: ORG-FILE names a file that
+opens in Org mode, not a directory, and CALENDAR-ID is non-empty, without
+whitespace or control characters.  TIMESTAMP is a single active Org timestamp or
+time range without a repeater, as org-gcal posts one non-recurring event.  It is
+checked only as Org's timestamp parser reads it, as org-gcal does, so not
+whether its dates and times exist or whether a range ends after it starts.  Text
+in it that the parser skips, such as a time not written as H:MM, does not change
+the event time.  LOCATION is the event location and DESCRIPTION its body text.
+
+Trim the lines of TITLE and LOCATION of blanks and join them with a comma and a
+space, skipping empty ones; a TITLE of only blanks and line breaks is malformed.
+Drop each DESCRIPTION line that is only `:END:', in any letter case and with
+optional surrounding blanks, as it would end the drawer holding the description.
+Unsafe text is malformed.  Text is unsafe if Emacs or Org would read it, or text
+like it, as settings for the whole file: \"-*-\" in TITLE; \"Local Variables:\"
+in any letter case in TITLE, LOCATION, TIMESTAMP or DESCRIPTION; and a
+DESCRIPTION line whose first non-blank characters are \"#+\".  It is also unsafe
+if org-gcal would read it as the end of a drawer, in any letter case: \":END:\"
+in TITLE, TIMESTAMP or LOCATION, or in DESCRIPTION other than on a line of its
+own.  So is \"%%(\" anywhere in TITLE, LOCATION, TIMESTAMP or DESCRIPTION, which
+Org's agenda can evaluate as a diary sexp, running its Lisp without asking.
+These rules apply to the text as given.  With `org-gcal-strip-html-descriptions'
+on for CALENDAR-ID, after posting the event org-gcal rewrites the description
+from Google's copy converted from HTML to plain text, which can form unsafe
+text, such as \":END:\" from \":<b>END</b>:\", \"Local Variables:\" from
+\"Local&nbsp;Variables:\", or a diary sexp from \"%<b>%</b>(\", which Org's
+agenda can evaluate.  org-gcal posts a line-initial ✱ in DESCRIPTION as *.
+TITLE becomes an Org heading, so org-gcal leaves a leading TODO keyword,
+priority cookie or COMMENT, and trailing tags, out of the posted title.
+
+Append the entry to ORG-FILE's buffer and leave it unsaved, as org-gcal leaves
+its own edits to the entry: saving it would also save the user's unrelated edits
+there.  org-gcal then posts it asynchronously: this returns once the request is
+sent, org-gcal reports a failed post itself, and it adds the event's ID to the
+entry when the post succeeds.  Signal a `user-error', before writing anything,
+if an argument value is malformed, if org-gcal is unavailable, or while an Org
+capture into ORG-FILE is in progress: aborting the capture deletes the region it
+captures into, which would take in an entry appended at its end.  Errors from
+org-gcal itself, such as failing to get an access token, can still follow the
+write."
+ (unless (and (consp target)
+              (stringp (car target))
+              (stringp (cdr target)))
+   (user-error
+    "Event target must be a cons of strings (ORG-FILE . CALENDAR-ID): %S"
+    target))
+ (when (or (string-empty-p (car target))
+           (directory-name-p (car target))
+           (file-directory-p (car target)))
+   (user-error
+    "Event Org file must be non-empty and name a file, not a directory: %S"
+    (car target)))
+ (unless (string-match-p "\\`[[:graph:]]+\\'" (cdr target))
+   (user-error (concat
+                "Event calendar ID must be non-empty, "
+                "without whitespace or control characters: %S")
+               (cdr target)))
+ (let ((joined-title
+        (or (and (stringp title) (mu4e-autotask--join-lines title))
+            (user-error
+             "Event title must be a string with a non-blank line: %S"
+             title))))
+   (unless (mu4e-autotask--single-active-timestamp-p timestamp)
+     (user-error
+      "Event time must be one active Org timestamp or range, no repeater: %S"
+      timestamp))
+   (unless (string-or-null-p location)
+     (user-error "Event location must be a string: %S" location))
+   (unless (string-or-null-p description)
+     (user-error "Event description must be a string: %S"
+                 description))
+   (when-let* ((refusal
+                (mu4e-autotask--unsafe-text-refusal
+                 title timestamp location description)))
+     (user-error "%s" refusal))
+   ;; Load org-gcal before writing: its drawer and property name
+   ;; customizations must be in effect for the entry text.
+   (mu4e-autotask--require-org-gcal)
+   (when-let* ((visiting (find-buffer-visiting (car target)))
+               ((seq-some
+                 (lambda (buffer)
+                   (and (eq (buffer-base-buffer buffer) visiting)
+                        (with-current-buffer buffer
+                          (bound-and-true-p org-capture-mode))))
+                 (buffer-list))))
+     (user-error
+      "%s has an org-capture in progress; not recording the event"
+      (car target)))
+   (with-current-buffer (mu4e-autotask--event-buffer (car target))
+     ;; The user may already visit this buffer narrowed and with point
+     ;; anywhere; append at the buffer's true end and restore their view.
+     ;; The widen must cover `org-gcal-post-at-point', which reads the
+     ;; entry at point.
+     (save-excursion
+       (save-restriction
+         (widen)
+         (goto-char (point-max))
+         (unless (bolp)
+           (insert "\n"))
+         (insert
+          "* "
+          joined-title
+          "\n"
+          ":PROPERTIES:\n"
+          ":"
+          org-gcal-calendar-id-property
+          ": "
+          (cdr target)
+          "\n")
+         (when-let* ((joined-location
+                      (mu4e-autotask--join-lines location)))
+           (insert ":LOCATION: " joined-location "\n"))
+         (insert
+          ":END:\n" ":" org-gcal-drawer-name ":\n" timestamp "\n")
+         ;; Test the sanitized text, not the raw description: a description
+         ;; of only newlines is non-empty yet sanitizes to "", which must
+         ;; not be inserted as a blank line before the drawer's `:END:'.
+         (when description
+           (let ((sanitized
+                  (mu4e-autotask--sanitize-drawer-text description)))
+             ;; org-gcal drops the timestamp line and up to two newlines
+             ;; after it when posting, expecting the blank line its own
+             ;; writer puts there; without one it drops a leading blank
+             ;; description line.
+             (unless (string-empty-p sanitized)
+               (insert "\n" sanitized "\n"))))
+         (insert ":END:\n")
+         (org-gcal-post-at-point))))))
+
+;;; iCalendar RSVP
 
 (defun mu4e-autotask--find-mime-handle (handle mime-type)
   "Return the first leaf of the MIME HANDLE tree with MIME-TYPE, or nil.
@@ -863,242 +1214,6 @@ compose buffer current and return the organizer address the reply goes to."
             (kill-buffer reply-buffer)))))
     organizer))
 
-(defun mu4e-autotask--trailing-run-start (text chars)
-  "Return where the run of CHARS that ends TEXT starts.
-CHARS is a list of characters.  Return the length of TEXT if it does not end
-in one of them."
-  ;; Scan back by hand: a search anchored at the end, such as "\n+\\'", would
-  ;; retry at every character of an interior run, in time quadratic in its
-  ;; length.
-  (let ((end (length text)))
-    (while (and (> end 0) (memq (aref text (1- end)) chars))
-      (setq end (1- end)))
-    end))
-
-(defun mu4e-autotask--trim-blanks (line)
-  "Return LINE without leading and trailing blanks, or nil if it is all blank."
-  (when-let* ((start (string-match-p "[^ \t]" line)))
-    (substring line
-               start
-               (mu4e-autotask--trailing-run-start line '(?\s ?\t)))))
-
-(defun mu4e-autotask--join-lines (text)
-  "Return the lines of TEXT trimmed of blanks and joined with \", \".
-Empty lines are dropped, so a line break at either end adds no comma.
-Return nil if TEXT is nil or all its lines are empty."
-  (when-let* ((lines
-               (and text
-                    (delq
-                     nil
-                     (mapcar
-                      #'mu4e-autotask--trim-blanks
-                      (split-string text "[\r\n]+" t))))))
-    (mapconcat #'identity lines ", ")))
-
-(defun mu4e-autotask--icalendar-sanitize-drawer-line (line)
-  "Return LINE made safe for an org-gcal drawer, or nil to drop it.
-Drop a line that would close the drawer early; escape a column-zero heading
-star with org-gcal's ✱ convention, which its drawer reader converts back to
-*, so descriptions round-trip losslessly."
-  ;; Org closes drawers case-insensitively regardless of user
-  ;; configuration, so the `:END:' match must not depend on the ambient
-  ;; `case-fold-search'.
-  (let ((case-fold-search t))
-    (cond
-     ((string-match-p "^[ \t]*:END:[ \t]*$" line)
-      nil)
-     ((string-prefix-p "*" line)
-      (concat "✱" (substring line 1)))
-     (t
-      line))))
-
-(defun mu4e-autotask--icalendar-sanitize-drawer-text (text)
-  "Return TEXT safe to insert inside an org-gcal drawer."
-  ;; A trailing newline, also one left by dropping the lines after it,
-  ;; would leave a blank line before the drawer's `:END:' with the caller's
-  ;; own newline; trim it.  Interior blank lines are intentional and kept.
-  (let ((kept
-         (mapconcat #'identity
-                    (delq
-                     nil
-                     (mapcar
-                      #'mu4e-autotask--icalendar-sanitize-drawer-line
-                      (split-string text "\n")))
-                    "\n")))
-    (substring kept
-               0
-               (mu4e-autotask--trailing-run-start kept '(?\n)))))
-
-(defun mu4e-autotask--file-setting-text-p (title location description)
-  "Return non-nil if event text resembles Emacs or Org file settings.
-TITLE, LOCATION and DESCRIPTION are the text an event's Org entry is written
-from; LOCATION and DESCRIPTION may be nil.  Org reads some keyword lines, such
-as \"#+ARCHIVE:\" and \"#+PROPERTY:\", anywhere in a file as settings for the
-whole file; any DESCRIPTION line whose first non-blank characters are \"#+\"
-counts.  Emacs reads file-local variables from \"Local Variables:\", in any
-letter case and after any prefix, near the end of a file, and from \"-*-\" on
-its first line, which the heading made from TITLE is in an empty file.  The
-heading and the location property line cannot start with \"#+\"."
-  (let ((case-fold-search t))
-    (or (string-search "-*-" title)
-        (and description (string-match-p "^[ \t]*#\\+" description))
-        (seq-some
-         (apply-partially #'string-match-p
-                          "Local Variables:")
-         (delq nil (list title location description))))))
-
-(defun mu4e-autotask--diary-sexp-text-p (title location description)
-  "Return non-nil if event text holds an Org diary sexp.
-TITLE, LOCATION and DESCRIPTION are the text an event's Org entry is written
-from; LOCATION and DESCRIPTION may be nil.  Org's agenda evaluates a line
-starting with \"%%(\" or \"&%%(\", and a \"<%%(...)>\" timestamp anywhere in an
-entry, as Lisp without asking.  Any \"%%(\" counts, wherever it is."
-  (seq-some
-   (apply-partially #'string-search "%%(")
-   (delq nil (list title location description))))
-
-(defun mu4e-autotask--drawer-end-text-p (title location description)
-  "Return non-nil if org-gcal could misread event text as a drawer end.
-TITLE, LOCATION and DESCRIPTION are the text an event's Org entry is written
-from; LOCATION and DESCRIPTION may be nil.  org-gcal posts the description
-only up to its first \":END:\", even mid-line, so the rest is lost from the
-event and from the drawer org-gcal rewrites after a successful post.  That
-rewrite ends the property drawer at the first \":END:\" after a
-\":PROPERTIES:\", searching from the heading, which unlinks the entry from
-its event if it comes too early.  Both searches follow the event buffer's
-`case-fold-search', which ignores letter case by default.  So \":END:\"
-anywhere in LOCATION counts, as does \":END:\" in DESCRIPTION other than on a
-line of its own, which is dropped from the entry.  In TITLE only an \":END:\"
-after a \":PROPERTIES:\" comes too early, but any counts, so as not to depend on
-the order of that search.  An \":END:\" that forms only when org-gcal removes
-HTML tags from the description it writes back, under
-`org-gcal-strip-html-descriptions', is not caught."
-  (let ((case-fold-search t))
-    (seq-some
-     (apply-partially #'string-match-p ":END:")
-     (delq
-      nil
-      (list
-       title location
-       (and description
-            (mu4e-autotask--icalendar-sanitize-drawer-text
-             description)))))))
-
-(defun mu4e-autotask--icalendar-org-gcal-available-p ()
-  "Return non-nil when org-gcal can be used to record an event.
-Load it on demand, letting a load failure propagate: NOERROR covers org-gcal
-being absent, but once it is findable a broken install signals from inside
-the load, and that error names the missing dependency, which the caller\='s
-generic message cannot.  The `fboundp' fallback covers environments where the
-function exists without the package \(e.g. a test stub)."
-  (or (require 'org-gcal nil t) (fboundp 'org-gcal-post-at-point)))
-
-(defun mu4e-autotask--icalendar-require-org-gcal ()
-  "Load org-gcal, signaling a `user-error' when it is absent.
-A broken org-gcal install signals its own load error instead, naming the
-dependency at fault."
-  (unless (mu4e-autotask--icalendar-org-gcal-available-p)
-    (user-error "Recording the event requires org-gcal")))
-
-(defun mu4e-autotask--icalendar-event-buffer (org-file)
-  "Return the buffer visiting ORG-FILE, to append an event entry to.
-Signal a `user-error' if ORG-FILE does not open in Org mode, killing the
-buffer if it was visited only for that check."
-  (let* ((existing (buffer-list))
-         (buffer (find-file-noselect org-file)))
-    (unless (with-current-buffer buffer
-              (derived-mode-p 'org-mode))
-      (unless (memq buffer existing)
-        (kill-buffer buffer))
-      (user-error "Event Org file does not open in Org mode: %S"
-                  org-file))
-    buffer))
-
-(defun mu4e-autotask--icalendar-create-org-gcal-event
-    (target title time description location)
-  "Record a calendar event via org-gcal.
-TARGET is a cons (ORG-FILE . CALENDAR-ID) of strings: ORG-FILE names a file that
-opens in Org mode, not a directory, and CALENDAR-ID is non-empty, without
-whitespace or control characters.  The entry titled TITLE, located at LOCATION,
-with the org timestamp TIME and body DESCRIPTION is appended to ORG-FILE's
-buffer and posted to the CALENDAR-ID Google calendar.  The buffer is left
-unsaved, as org-gcal leaves its own edits to the entry: saving it would also
-save the user's unrelated edits there.  Signal a `user-error', before writing
-anything, if TARGET is malformed or while an org-capture into ORG-FILE is in
-progress: aborting the capture deletes the region it captures into, which would
-take in an entry appended at its end."
-  (unless (and (consp target)
-               (stringp (car target))
-               (stringp (cdr target)))
-    (user-error
-     "Event target must be a cons of strings (ORG-FILE . CALENDAR-ID): %S"
-     target))
-  (when (or (string-empty-p (car target))
-            (directory-name-p (car target))
-            (file-directory-p (car target)))
-    (user-error
-     "Event Org file must be non-empty and name a file, not a directory: %S"
-     (car target)))
-  (unless (string-match-p "\\`[[:graph:]]+\\'" (cdr target))
-    (user-error (concat
-                 "Event calendar ID must be non-empty, "
-                 "without whitespace or control characters: %S")
-                (cdr target)))
-  ;; Load org-gcal before writing: its drawer and property name
-  ;; customizations must be in effect for the entry text.
-  (mu4e-autotask--icalendar-require-org-gcal)
-  (when-let* ((visiting (find-buffer-visiting (car target)))
-              ((seq-some
-                (lambda (buffer)
-                  (and (eq (buffer-base-buffer buffer) visiting)
-                       (with-current-buffer buffer
-                         (bound-and-true-p org-capture-mode))))
-                (buffer-list))))
-    (user-error
-     "%s has an org-capture in progress; not recording the event"
-     (car target)))
-  (with-current-buffer (mu4e-autotask--icalendar-event-buffer
-                        (car target))
-    ;; The user may already visit this buffer narrowed and with point
-    ;; anywhere; append at the buffer's true end and restore their view.
-    ;; The widen must cover `org-gcal-post-at-point', which reads the
-    ;; entry at point.
-    (save-excursion
-      (save-restriction
-        (widen)
-        (goto-char (point-max))
-        (unless (bolp)
-          (insert "\n"))
-        (insert
-         "* "
-         title
-         "\n"
-         ":PROPERTIES:\n"
-         ":"
-         org-gcal-calendar-id-property
-         ": "
-         (cdr target)
-         "\n")
-        (when-let* ((joined-location
-                     (mu4e-autotask--join-lines location)))
-          (insert ":LOCATION: " joined-location "\n"))
-        (insert ":END:\n" ":" org-gcal-drawer-name ":\n" time "\n")
-        ;; Test the sanitized text, not the raw description: a description
-        ;; of only newlines is non-empty yet sanitizes to "", which must
-        ;; not be inserted as a blank line before the drawer's `:END:'.
-        (when description
-          (let ((sanitized
-                 (mu4e-autotask--icalendar-sanitize-drawer-text
-                  description)))
-            ;; org-gcal drops the timestamp line and up to two newlines
-            ;; after it when posting, expecting the blank line its own
-            ;; writer puts there; without one it drops a leading blank
-            ;; description line.
-            (unless (string-empty-p sanitized)
-              (insert "\n" sanitized "\n"))))
-        (insert ":END:\n")
-        (org-gcal-post-at-point)))))
-
 (defun mu4e-autotask--icalendar-rsvp (msg)
   "Run the built-in RSVP flow for the calendar invitation in MSG."
   (mu4e-autotask--with-mime-handle (handle msg "text/calendar")
@@ -1121,9 +1236,7 @@ take in an entry appended at its end."
       ;; function must not close over them.
       (let*
           ((status (mu4e-autotask--icalendar-read-status))
-           ;; The summary slot may be nil (SUMMARY is optional in RFC
-           ;; 5545) or contain newlines, neither of which an org heading
-           ;; tolerates.
+           ;; SUMMARY is optional in RFC 5545.
            (title
             (or (mu4e-autotask--join-lines
                  (gnus-icalendar-event:summary event))
@@ -1146,16 +1259,9 @@ take in an entry appended at its end."
               ;; the first occurrence.
               ((gnus-icalendar-event:recurring-p event)
                "Cannot record a recurring event with org-gcal")
-              ((mu4e-autotask--file-setting-text-p
-                title location description)
-               "Event text must not set file-wide settings")
-              ((mu4e-autotask--diary-sexp-text-p
-                title location description)
-               "Event text must not hold an Org diary sexp")
-              ((mu4e-autotask--drawer-end-text-p
-                title location description)
-               "Event text must not hold an :END: that org-gcal misreads")
-              ((not (mu4e-autotask--icalendar-org-gcal-available-p))
+              ((mu4e-autotask--unsafe-text-refusal
+                title time location description))
+              ((not (mu4e-autotask--org-gcal-available-p))
                "Recording the event requires org-gcal")))))
         ;; An RSVP must not go out only for the recording to fail.  But the
         ;; target function may decline this message (returning nil), in which
@@ -1176,8 +1282,12 @@ take in an entry appended at its end."
                         (and recording
                              (not refusal)
                              (funcall target-fn msg))))
-             (mu4e-autotask--icalendar-create-org-gcal-event
-              target title time description location))))))))
+             (mu4e-autotask-create-org-gcal-event
+              target
+              title
+              time
+              :description description
+              :location location))))))))
 
 (provide 'mu4e-autotask)
 ;;; mu4e-autotask.el ends here

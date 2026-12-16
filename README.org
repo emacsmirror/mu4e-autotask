@@ -9,7 +9,8 @@ Rule-based email automation for [[https://www.djcbsoftware.nl/code/mu/mu4e.html]
 =mu4e-autotask= dispatches incoming messages to action functions based on
 their sender and/or subject, and provides building blocks for writing those
 actions: helpers to read a message's raw text, MIME-part bodies, and
-attachments, plus a small templated outgoing-mail engine.
+attachments; a small templated outgoing-mail engine; and a helper that posts
+an event to Google Calendar via org-gcal.
 
 * Requirements
 
@@ -88,34 +89,20 @@ To also record accepted and tentative invitations in a Google Calendar via
 [[https://github.com/kidd/org-gcal.el][org-gcal]], set =mu4e-autotask-icalendar-event-target-function= to a function
 that receives the message plist and returns a cons =(ORG-FILE . CALENDAR-ID)=:
 the org-gcal file the event entry is appended to, and the Google calendar id
-(the calendar's email-address form) it is posted to.  ORG-FILE names a file that
-opens in Org mode, not a directory, and CALENDAR-ID is non-empty, without
-whitespace or control characters.  Return nil to skip event creation for that
-message.  org-gcal is loaded only when this fires; it is not a declared package
-dependency.  Declined invitations never create events.  Accepting, also
-tentatively, an invitation with a recurrence rule (=RRULE=) signals an error,
-before the RSVP is sent, if the function returns a target for it, as org-gcal
-cannot create recurring events.  So does accepting one whose text Emacs or Org
-would read as settings for the whole event file, or text like it: a description
-line whose first non-blank characters are =#+= (such as =#+ARCHIVE:=);
-=Local Variables:= in any letter case in the title, location or description; or
-=-*-= in the title.  So does accepting one whose title, location or description
-holds =%%(=, which Org's agenda can evaluate as a diary sexp, running its Lisp
-without asking.  So does accepting one with =:END:=, in any letter case, in the
-title or location, or in the description other than on a line of its own, which
-org-gcal can misread as the end of a drawer.  Declining such invitations still
-sends the RSVP.  The checks read the invitation's text.  With
-=org-gcal-strip-html-descriptions= on for the target calendar, after posting the
-event org-gcal rewrites the description from Google's copy converted from HTML
-to plain text, which can form text the checks would refuse, such as =:END:= from
-=:<b>END</b>:=, =Local Variables:= from =Local&nbsp;Variables:=, or a diary sexp
-from =%<b>%</b>(=, which Org's agenda can evaluate.  The event entry is titled
+(the calendar's email-address form) it is posted to.  Return nil to skip event
+creation for that message.  org-gcal is loaded only when this fires; it is not a
+declared package dependency.  The event is recorded with
+=mu4e-autotask-create-org-gcal-event= (see Helpers for action functions), titled
 after the invitation's =SUMMARY=, falling back to the message subject, or to
-=(no title)= if both are blank.  The entry is appended to the file's buffer and
-left unsaved there, as org-gcal leaves its own edits.  Recording is refused,
-with a warning after the RSVP has been sent, for a malformed target and while an
-org-capture into the file is open, as aborting that capture can delete the
-entry.
+=(no title)= if both are blank.  Declined invitations never create events.  If
+the function returns a target, an error is signaled and the RSVP is not sent
+when accepting, also tentatively, an invitation with a recurrence rule
+(=RRULE=), as org-gcal cannot create recurring events, or one whose title,
+location or description holds text that this helper refuses as unsafe, and when
+org-gcal is not installed.  Declining such invitations still sends the RSVP.
+Any other refusal from the helper, such as for a malformed target or an Org
+capture into the file in progress, is shown as a warning after the RSVP has been
+sent.
 
 #+begin_src emacs-lisp
 (setq mu4e-autotask-icalendar-event-target-function
@@ -190,6 +177,19 @@ Acting on the message:
   Use it to guard an action that should run only for a subset of the messages its
   rule matches — when one sender emails several kinds of notification under one
   subject, told apart only by a marker somewhere in the raw message.
+- =(mu4e-autotask-create-org-gcal-event TARGET TITLE TIMESTAMP &key LOCATION DESCRIPTION)= ::
+  record an event in Google Calendar with
+  [[https://github.com/kidd/org-gcal.el][org-gcal]]: append an entry for it to
+  ORG-FILE's buffer, left unsaved, and post it to the calendar CALENDAR-ID,
+  where TARGET is =(ORG-FILE . CALENDAR-ID)=.  TIMESTAMP is a single active Org
+  timestamp or time range without a repeater, such as
+  =<2026-12-11 Fri 13:00-14:00>=.  The post is asynchronous: org-gcal reports a
+  failure itself and adds the event's ID to the entry once posted.  Signals a
+  =user-error=, before writing anything, if an argument is malformed, including
+  unsafe text such as a =#+= keyword line, a =%%(= diary sexp or an =:END:=
+  drawer marker; if org-gcal is not installed; or while an Org capture into
+  ORG-FILE is in progress.  See its docstring for the exact rules.  Call it
+  after any confirmation your action requires.
 
 ** Example action functions
 
@@ -269,6 +269,29 @@ production ones carry \"env=production\" in the raw message."
   (mu4e-autotask-when-body-matches
    msg "env=production" #'my-open-alert-dashboard
    "Not a production alert; nothing to do"))
+#+end_src
+
+Post an appointment that the plain-text body states as =on 2026-12-11 from
+13:00 to 14:00= to Google Calendar once you confirm it, with
+=mu4e-autotask-create-org-gcal-event=:
+
+#+begin_src emacs-lisp
+(defun my-record-appointment (_msg)
+  "Post the appointment booked in the current message after confirmation."
+  (let ((text (mu4e-autotask-text-content)))
+    (unless (string-match
+             (rx "on " (group (= 4 digit) "-" (= 2 digit) "-" (= 2 digit))
+                 " from " (group (** 1 2 digit) ":" (any "0-5") digit)
+                 " to " (group (** 1 2 digit) ":" (any "0-5") digit))
+             text)
+      (user-error "No appointment time in the message body"))
+    (let ((timestamp (format "<%s %s-%s>" (match-string 1 text)
+                             (match-string 2 text) (match-string 3 text))))
+      (when (y-or-n-p (format "Record the appointment at %s? " timestamp))
+        (mu4e-autotask-create-org-gcal-event
+         '("~/org/calendar.org" . "me@example.com")
+         "Appointment" timestamp
+         :location "10 Example Street")))))
 #+end_src
 
 * Sending templated mail
