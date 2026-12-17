@@ -848,8 +848,9 @@ columns ending in \"...\" if longer."
       "Event text must not hold raw bytes or non-Unicode characters: %S"))))
 
 (defun mu4e-autotask--require-org-gcal ()
-  "Load org-gcal, signaling a `user-error' when it is absent.
-A missing dependency signals its own load error naming the library at fault."
+  "Load org-gcal, signaling a `user-error' when it is not on `load-path'.
+Once it is, a missing dependency signals its own load error naming the
+library at fault."
   ;; A test stub can provide the posting function without the package.
   (unless (or (require 'org-gcal nil t)
               (fboundp 'org-gcal-post-at-point))
