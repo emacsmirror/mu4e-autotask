@@ -137,6 +137,16 @@ mu4e-autotask NEWS -- history of user-visible changes
 
 ** Bug Fixes
 
+*** RSVPs report org-gcal load errors before sending
+    If org-gcal is on `load-path' but fails to load, accepting an
+    invitation, also tentatively, now signals org-gcal's own load
+    error before the RSVP is sent if
+    `mu4e-autotask-icalendar-event-target-function' is set.  If a
+    dependency is missing, the error names the missing library.  In
+    1.0.0, without an autoload for `org-gcal-post-at-point', the error
+    was "Recording the event requires org-gcal".  With the autoload,
+    the RSVP went out and recording failed afterwards.
+
 *** Malformed event targets are refused before anything is written
     An event target was used as is when it was not a cons of strings,
     its file name was empty or named a directory or a file that does
