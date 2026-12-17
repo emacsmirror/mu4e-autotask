@@ -99,10 +99,10 @@ the function returns a target, an error is signaled and the RSVP is not sent
 when accepting, also tentatively, an invitation with a recurrence rule
 (=RRULE=), as org-gcal cannot create recurring events, or one whose title,
 location or description holds text that this helper refuses as unsafe, and when
-org-gcal is not installed.  Declining such invitations still sends the RSVP.
-Any other refusal from the helper, such as for a malformed target or an Org
-capture into the file in progress, is shown as a warning after the RSVP has been
-sent.
+org-gcal is missing or fails to load.  Declining such invitations still sends
+the RSVP.  Any other refusal from the helper, such as for a malformed target or
+an Org capture into the file in progress, is shown as a warning after the RSVP
+has been sent.
 
 #+begin_src emacs-lisp
 (setq mu4e-autotask-icalendar-event-target-function

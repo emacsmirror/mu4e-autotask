@@ -7,7 +7,7 @@
 ;; Assisted-by: Claude Code:claude-opus-4-8
 ;; Assisted-by: Claude Code:claude-fable-5
 ;; Assisted-by: Claude Code:claude-opus-5-5
-;; Version: 1.1.0
+;; Version: 1.1.1
 ;; URL: https://github.com/laurynas-biveinis/mu4e-autotask
 ;; Package-Requires: ((emacs "29.1"))
 ;; Keywords: mail
@@ -129,7 +129,8 @@ dependency.  If the function returns a target, an error is signaled and the RSVP
 is not sent when accepting, also tentatively, an invitation with a recurrence
 rule (RRULE), as org-gcal cannot create recurring events, or one whose title,
 location or description holds text that `mu4e-autotask-create-org-gcal-event'
-refuses as unsafe, and when org-gcal is not installed.  Any other refusal from
+refuses as unsafe, and when org-gcal is missing or fails to load.  A nil
+return lets the RSVP go out in all these cases.  Any other refusal from
 `mu4e-autotask-create-org-gcal-event', such as for a malformed target or an Org
 capture into the file in progress, is shown as a warning after the RSVP has been
 sent.  Declined invitations never create events, and the function is not called
@@ -846,20 +847,12 @@ columns ending in \"...\" if longer."
       .
       "Event text must not hold raw bytes or non-Unicode characters: %S"))))
 
-(defun mu4e-autotask--org-gcal-available-p ()
-  "Return non-nil when org-gcal can be used to record an event.
-Load it on demand, letting a load failure propagate: NOERROR covers org-gcal
-being absent, but once it is findable a broken install signals from inside
-the load, and that error names the missing dependency, which the caller\='s
-generic message cannot.  The `fboundp' fallback covers environments where the
-function exists without the package \(e.g. a test stub)."
-  (or (require 'org-gcal nil t) (fboundp 'org-gcal-post-at-point)))
-
 (defun mu4e-autotask--require-org-gcal ()
   "Load org-gcal, signaling a `user-error' when it is absent.
-A broken org-gcal install signals its own load error instead, naming the
-dependency at fault."
-  (unless (mu4e-autotask--org-gcal-available-p)
+A missing dependency signals its own load error naming the library at fault."
+  ;; A test stub can provide the posting function without the package.
+  (unless (or (require 'org-gcal nil t)
+              (fboundp 'org-gcal-post-at-point))
     (user-error "Recording the event requires org-gcal")))
 
 (defun mu4e-autotask--event-buffer (org-file)
@@ -1274,15 +1267,20 @@ compose buffer current and return the organizer address the reply goes to."
            (refusal
             (and
              recording
-             (cond
+             (or
               ;; org-gcal posts no recurrence, so it would record only
               ;; the first occurrence.
-              ((gnus-icalendar-event:recurring-p event)
-               "Cannot record a recurring event with org-gcal")
-              ((mu4e-autotask--unsafe-text-refusal
-                title time location description))
-              ((not (mu4e-autotask--org-gcal-available-p))
-               "Recording the event requires org-gcal")))))
+              (when (gnus-icalendar-event:recurring-p event)
+                '(user-error
+                  "Cannot record a recurring event with org-gcal"))
+              (when-let* ((reason
+                           (mu4e-autotask--unsafe-text-refusal
+                            title time location description)))
+                (list 'user-error reason))
+              (condition-case err
+                  (ignore (mu4e-autotask--require-org-gcal))
+                (error
+                 err))))))
         ;; An RSVP must not go out only for the recording to fail.  But the
         ;; target function may decline this message (returning nil), in which
         ;; case nothing would be recorded.  Signaling an error rather than
@@ -1290,7 +1288,7 @@ compose buffer current and return the organizer address the reply goes to."
         ;; decision: with a target, an accepted invitation is meant to be
         ;; recorded, and one that cannot be is to be answered another way.
         (when (and refusal (funcall target-fn msg))
-          (user-error "%s" refusal))
+          (signal (car refusal) (cdr refusal)))
         (mu4e-autotask-do-send-email
          (mu4e-autotask--icalendar-compose-rsvp
           msg handle event status)

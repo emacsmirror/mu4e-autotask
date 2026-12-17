@@ -511,20 +511,26 @@ the refusal of that name from depending on the directory."
   "Return non-nil if BUFFER is a per-RSVP iTIP reply buffer."
   (string-prefix-p " *mu4e-autotask-rsvp*" (buffer-name buffer)))
 
+(defvar mu4e-autotask-test--missing-library "org-gcal"
+  "Library missing when loading org-gcal, either itself or a dependency.")
+
 (defun mu4e-autotask-test--require-without-org-gcal
     (real-require feature &optional filename noerror)
-  "Call REAL-REQUIRE on FEATURE, FILENAME and NOERROR as if org-gcal is absent.
-For org-gcal, return nil if NOERROR is non-nil, else signal `file-missing'."
+  "Call REAL-REQUIRE on FEATURE, FILENAME and NOERROR except for org-gcal.
+For org-gcal, signal `file-missing' for `mu4e-autotask-test--missing-library'.
+NOERROR covers only org-gcal itself."
   (cond
    ((not (eq feature 'org-gcal))
     (funcall real-require feature filename noerror))
-   (noerror
+   ((and noerror
+         (equal mu4e-autotask-test--missing-library "org-gcal"))
     nil)
    (t
     (signal 'file-missing
-            '("Cannot open load file"
-              "No such file or directory"
-              "org-gcal")))))
+            (list
+             "Cannot open load file"
+             "No such file or directory"
+             mu4e-autotask-test--missing-library)))))
 
 (defun mu4e-autotask-test--reply-buffer ()
   "Return the single live per-RSVP reply buffer; fail unless exactly one."
@@ -591,8 +597,8 @@ flow runs regardless of the ambient session: `mu4e-autotask-rules' and
 `mu4e-autotask-pre-action-hook' to nil, `mu4e-autotask-handle-icalendar'
 to t, and `mu4e-autotask-icalendar-event-target-function' to nil.  Binds the
 variable `user-full-name' non-empty, which the RSVP flow requires, and the
-org-gcal drawer and property names to their org-gcal defaults.  Makes
-`require' treat org-gcal as not installed, so tests stub
+org-gcal drawer and property names to their org-gcal defaults.  Installs
+`mu4e-autotask-test--require-without-org-gcal' for `require', so tests stub
 `org-gcal-post-at-point' without an installed org-gcal loading over the stub.
 On exit kills every draft buffer and any per-RSVP reply buffers, and
 deletes the files in `mu4e-autotask-test--files' along with any buffers
@@ -1838,8 +1844,8 @@ for each answer, and nothing posted.  Call it inside
            (should-error
             (mu4e-autotask-test--dispatch-rsvp
              msg choose #'mu4e-autotask-test--send-running-hooks)
-            :type 'user-error)
-           `(user-error ,refusal)))
+            :type (car refusal))
+           refusal))
          (should-not mu4e-autotask-test--sent)
          (should (equal mu4e-autotask-test--target-calls 1))
          (should-not mu4e-autotask-test--posted))))))
@@ -1883,7 +1889,14 @@ events, and some text must not be written into the event file."
      (label)
      (mu4e-autotask-test--with-rsvp
        (mu4e-autotask-test--should-refuse-recording
-        (apply make-msg args) (apply #'format refusal))))))
+        (apply make-msg args)
+        (list 'user-error (apply #'format refusal)))))))
+
+(defun mu4e-autotask-test--should-have-sent-with-nil-target ()
+  "Assert the RSVP went out, the target ran once and nothing was posted."
+  (should (eq mu4e-autotask-test--sent t))
+  (should (equal mu4e-autotask-test--target-calls 1))
+  (should-not mu4e-autotask-test--posted))
 
 (ert-deftest
     mu4e-autotask-test-icalendar-unrecordable-target-nil-sends
@@ -1902,8 +1915,7 @@ is nothing to refuse.  The target function is called once."
           (apply make-msg args)
           #'mu4e-autotask-test--choose-accept
           #'mu4e-autotask-test--send-running-hooks)
-         (should mu4e-autotask-test--sent)
-         (should (equal mu4e-autotask-test--target-calls 1)))))))
+         (mu4e-autotask-test--should-have-sent-with-nil-target))))))
 
 (ert-deftest
     mu4e-autotask-test-icalendar-unrecordable-without-target-sends
@@ -2015,9 +2027,32 @@ hook must not invoke the side-effecting target again."
            #'mu4e-autotask-test--nil-target))
       (mu4e-autotask-test--without-org-gcal
         (mu4e-autotask-dispatch msg))
-      (should mu4e-autotask-test--sent)
-      (should (equal mu4e-autotask-test--target-calls 1))
-      (should-not mu4e-autotask-test--posted))))
+      (mu4e-autotask-test--should-have-sent-with-nil-target))))
+
+(ert-deftest
+    mu4e-autotask-test-icalendar-broken-org-gcal-target-nil-sends
+    ()
+  "A missing org-gcal dependency lets an RSVP through for a nil target."
+  (mu4e-autotask-test--with-rsvp
+    (let ((mu4e-autotask-test--missing-library "aio")
+          (mu4e-autotask-icalendar-event-target-function
+           #'mu4e-autotask-test--nil-target))
+      (mu4e-autotask-test--dispatch-rsvp
+       (mu4e-autotask-test--request-msg)
+       #'mu4e-autotask-test--choose-accept
+       #'mu4e-autotask-test--send-running-hooks)
+      (mu4e-autotask-test--should-have-sent-with-nil-target))))
+
+(ert-deftest mu4e-autotask-test-icalendar-broken-org-gcal-errors ()
+  "A missing org-gcal dependency blocks the RSVP and is named in the error."
+  (mu4e-autotask-test--with-rsvp
+    (let ((mu4e-autotask-test--missing-library "aio"))
+      (mu4e-autotask-test--should-refuse-recording
+       (mu4e-autotask-test--request-msg)
+       '(file-missing
+         "Cannot open load file"
+         "No such file or directory"
+         "aio")))))
 
 (ert-deftest
     mu4e-autotask-test-icalendar-org-gcal-post-error-becomes-warning
@@ -2660,7 +2695,8 @@ folding off."
        (mu4e-autotask-test--with-rsvp
          (let ((case-fold-search nil))
            (mu4e-autotask-test--should-refuse-recording
-            (apply make-msg args) (format refusal text))))))))
+            (apply make-msg args)
+            (list 'user-error (format refusal text)))))))))
 
 (ert-deftest
     mu4e-autotask-test-icalendar-unsafe-text-boundaries-recorded

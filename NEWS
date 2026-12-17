@@ -1,5 +1,16 @@
 mu4e-autotask NEWS -- history of user-visible changes
 
+* Changes in mu4e-autotask 1.1.1 (unreleased)
+
+** Bug Fixes
+
+*** An org-gcal load failure no longer blocks RSVPs without a target
+    In 1.1.0, a missing dependency of org-gcal could prevent sending
+    an accepted or tentative RSVP even when
+    `mu4e-autotask-icalendar-event-target-function' would return nil.
+    If the function returns a target, the load error still names the
+    missing dependency and prevents sending the RSVP.
+
 * Changes in mu4e-autotask 1.1.0 (2026-12-17)
 
 ** Incompatible Changes
