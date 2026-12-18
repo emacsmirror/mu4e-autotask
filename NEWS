@@ -9,6 +9,12 @@ mu4e-autotask NEWS -- history of user-visible changes
     support, such as an encrypted or opaque-signed S/MIME part, now
     signals an error before the prompt, and no RSVP is sent.
 
+*** `mu4e-autotask-when-body-matches' refuses messages with unsupported parts
+    When the pattern does not match the message as stored, a message
+    with a part this package does not support, such as an encrypted
+    or opaque-signed S/MIME part or one in a nonstandard transfer
+    encoding, now signals an error instead of returning nil.
+
 ** Bug Fixes
 
 *** An org-gcal load failure no longer blocks RSVPs without a target
@@ -25,6 +31,12 @@ mu4e-autotask NEWS -- history of user-visible changes
 *** Invitations stored with CRLF line endings are answered
     Answering such an invitation signaled an error before the RSVP
     was sent.
+
+*** `mu4e-autotask-when-body-matches' finds markers in encoded bodies
+    A marker in a quoted-printable or base64 text part could fail to
+    match, so the action was skipped.  Text parts are now also matched
+    with their encoding and charset decoded, so a marker can contain
+    non-ASCII text.
 
 * Changes in mu4e-autotask 1.1.0 (2026-12-17)
 

@@ -536,6 +536,14 @@ the refusal of that name from depending on the directory."
   "Return non-nil if BUFFER is an mm-decode part content buffer."
   (string-prefix-p " *mm*" (buffer-name buffer)))
 
+(defun mu4e-autotask-test--new-mm-buffers (buffers-before)
+  "Return the mm-decode part content buffers that are not in BUFFERS-BEFORE.
+Comparing with a snapshot ignores part buffers that other code, such as an open
+mu4e view, holds."
+  (seq-filter
+   #'mu4e-autotask-test--mm-buffer-p
+   (seq-difference (buffer-list) buffers-before)))
+
 (defun mu4e-autotask-test--rsvp-reply-buffer-p (buffer)
   "Return non-nil if BUFFER is a per-RSVP iTIP reply buffer."
   (string-prefix-p " *mu4e-autotask-rsvp*" (buffer-name buffer)))
@@ -3047,11 +3055,12 @@ This holds even when mm prefers another charset for the reply's text."
 (ert-deftest mu4e-autotask-test-icalendar-no-stray-mime-buffers ()
   "The RSVP flow destroys all MIME part buffers it dissected."
   (mu4e-autotask-test--with-rsvp
-    (let ((msg (mu4e-autotask-test--request-msg)))
+    (let ((msg (mu4e-autotask-test--request-msg))
+          (buffers-before (buffer-list)))
       (mu4e-autotask-test--dispatch-rsvp
        msg #'mu4e-autotask-test--choose-accept #'ignore)
       (should-not
-       (cl-some #'mu4e-autotask-test--mm-buffer-p (buffer-list))))))
+       (mu4e-autotask-test--new-mm-buffers buffers-before)))))
 
 ;;; Email template
 
@@ -3895,6 +3904,26 @@ With `case-fold-search' bound to t, a case-mismatched REGEXP does not match."
          "HTTPS://[^ ]+" "see https://a.b/x" nil 0)))
       (should (eq mu4e-autotask-test--browsed 'unset)))))
 
+(defun mu4e-autotask-test--body-matches-p (message regexp)
+  "Return non-nil if `mu4e-autotask-when-body-matches' runs on MESSAGE.
+MESSAGE is the ASCII text of a message file, matched against REGEXP."
+  (mu4e-autotask-test--with-message-file (file message)
+    (mu4e-autotask-when-body-matches `(:path ,file) regexp #'always)))
+
+(defun mu4e-autotask-test--text-plain-message
+    (encoding body &optional charset)
+  "Return a single-part text/plain message with BODY in ENCODING, a symbol.
+Omit the Content-Transfer-Encoding header when ENCODING is nil.  The part
+declares CHARSET, us-ascii if nil."
+  (concat
+   "MIME-Version: 1.0\n"
+   (format "Content-Type: text/plain; charset=%s\n"
+           (or charset "us-ascii"))
+   (if encoding
+       (format "Content-Transfer-Encoding: %s\n" encoding)
+     "")
+   "\n" body))
+
 (ert-deftest mu4e-autotask-test-when-body-matches-runs-action ()
   "`mu4e-autotask-when-body-matches' calls ACTION with MSG on a body match.
 It returns ACTION's value."
@@ -3948,6 +3977,29 @@ On no match it returns nil and never calls ACTION."
            `(:path ,file) "epaslaugos\\.lt" #'ignore)))
         (should-not messaged)))))
 
+(ert-deftest
+    mu4e-autotask-test-when-body-matches-silent-on-malformed-encoding
+    ()
+  "Stay silent on no match when a part's body or header is malformed.
+The body is malformed quoted-printable, the header a malformed encoded word."
+  (let ((displayed nil))
+    (cl-letf (((symbol-function 'message)
+               (lambda (&rest _)
+                 (unless inhibit-message
+                   (setq displayed t)))))
+      (dolist (message
+               (list
+                (mu4e-autotask-test--text-plain-message
+                 'quoted-printable "a = b\n")
+                (concat
+                 "Content-Description: =?us-ascii?Q?a=ZZ?=\n"
+                 (mu4e-autotask-test--text-plain-message
+                  nil "Deployed.\n"))))
+        (should-not
+         (mu4e-autotask-test--body-matches-p
+          message "env=production"))))
+    (should-not displayed)))
+
 (ert-deftest mu4e-autotask-test-when-body-matches-matches-headers ()
   "`mu4e-autotask-when-body-matches' matches the whole raw message, headers too.
 A marker present only in a header still fires ACTION."
@@ -3984,6 +4036,160 @@ A case-mismatched marker does not fire ACTION under `case-fold-search'."
          "env=production"
          (lambda (_m) (setq called t)))))
       (should-not called))))
+
+(ert-deftest mu4e-autotask-test-when-body-matches-quoted-printable ()
+  "Match a marker that a quoted-printable body escapes and soft-breaks."
+  (should
+   (mu4e-autotask-test--body-matches-p
+    (mu4e-autotask-test--text-plain-message
+     'quoted-printable "Deployed to env=3Dproduc=\ntion.\n")
+    "env=production")))
+
+(ert-deftest mu4e-autotask-test-when-body-matches-base64 ()
+  "Match a marker in a base64 body."
+  (should
+   (mu4e-autotask-test--body-matches-p
+    (mu4e-autotask-test--text-plain-message
+     'base64
+     (concat
+      (base64-encode-string "Deployed to env=production.") "\n"))
+    "env=production")))
+
+(defconst mu4e-autotask-test--nested-html-message
+  (concat
+   "MIME-Version: 1.0\n"
+   "Content-Type: multipart/alternative; boundary=\"b\"\n"
+   "\n"
+   "--b\n"
+   "Content-Type: text/plain; charset=us-ascii\n"
+   "\n"
+   "Deployed.\n"
+   "--b\n"
+   "Content-Type: text/html; charset=us-ascii\n"
+   "Content-Transfer-Encoding: quoted-printable\n"
+   "\n"
+   "<p>Deployed to <b>env=3Dproduction</b>.</p>\n"
+   "--b--\n")
+  "A multipart/alternative message with env=production only in its HTML part.
+That part is quoted-printable, so the raw message does not hold the marker.")
+
+(ert-deftest mu4e-autotask-test-when-body-matches-nested-html ()
+  "Match a marker in a quoted-printable HTML part of multipart/alternative."
+  (should
+   (mu4e-autotask-test--body-matches-p
+    mu4e-autotask-test--nested-html-message "env=production")))
+
+(ert-deftest
+    mu4e-autotask-test-when-body-matches-no-stray-mime-buffers
+    ()
+  "Matching transfer-decoded parts destroys the MIME part buffers it made."
+  (let ((buffers-before (buffer-list)))
+    (should
+     (mu4e-autotask-test--body-matches-p
+      mu4e-autotask-test--nested-html-message "env=production"))
+    (should-not
+     (mu4e-autotask-test--body-matches-p
+      mu4e-autotask-test--nested-html-message "env=staging"))
+    (should-not (mu4e-autotask-test--new-mm-buffers buffers-before))))
+
+(ert-deftest mu4e-autotask-test-when-body-matches-secured-no-prompt ()
+  "Do not offer to decrypt or verify a PGP/MIME message the raw match misses."
+  (let ((mm-decrypt-option nil)
+        (mm-verify-option nil))
+    (cl-letf (((symbol-function 'y-or-n-p)
+               #'mu4e-autotask-test--unexpected-prompt))
+      (should-not
+       (mu4e-autotask-test--body-matches-p
+        mu4e-autotask-test--pgp-encrypted-message "env=production"))
+      (should-not
+       (mu4e-autotask-test--body-matches-p
+        mu4e-autotask-test--pgp-signed-message "env=production")))))
+
+(ert-deftest mu4e-autotask-test-when-body-matches-unreadable-parts ()
+  "Signal a `user-error' when the raw match misses and parts are unsupported.
+A raw match runs ACTION without reading the parts."
+  (let
+      ((message
+        (concat
+         "MIME-Version: 1.0\n"
+         "Content-Type: application/pkcs7-mime; smime-type=signed-data\n"
+         "Content-Transfer-Encoding: base64\n"
+         "\n"
+         "AAAA\n")))
+    (should
+     (mu4e-autotask-test--body-matches-p
+      message "smime-type=signed-data"))
+    (should
+     (equal
+      (should-error
+       (mu4e-autotask-test--body-matches-p message "env=production"))
+      '(user-error
+        "Unsupported Content-Type: application/pkcs7-mime")))))
+
+(ert-deftest mu4e-autotask-test-when-body-matches-decoded-non-ascii ()
+  "Match a non-ASCII marker in a text part decoded from its charset."
+  (pcase-dolist (`(,encoding ,body ,charset ,regexp)
+                 `((quoted-printable
+                    "Aplinka: produkcij=E0\n"
+                    "iso-8859-13"
+                    "produkcij\u0105")
+                   (nil
+                    ,(encode-coding-string
+                      "\u672c\u756a\u74b0\u5883\u3067\u3059\n"
+                      'iso-2022-jp)
+                    "iso-2022-jp" "\u74b0\u5883")
+                   (base64
+                    "lVyOpoLFgrc=\n" "shift_jis" "\u8868\u793a")))
+    (should
+     (mu4e-autotask-test--body-matches-p
+      (mu4e-autotask-test--text-plain-message encoding body charset)
+      regexp))))
+
+(ert-deftest
+    mu4e-autotask-test-when-body-matches-crlf-identity-encodings
+    ()
+  "Match a line-end anchored marker in an identity-encoded part of a CRLF file."
+  (dolist (encoding '(nil 7bit 8bit binary))
+    (should
+     (mu4e-autotask-test--body-matches-p
+      (string-replace
+       "\n" "\r\n"
+       (mu4e-autotask-test--text-plain-message
+        encoding "Environment: production\n"))
+      "^Environment: production$"))))
+
+(ert-deftest mu4e-autotask-test-when-body-matches-skips-non-text-parts
+    ()
+  "Do not match a marker that only a decoded non-text part contains."
+  (should-not
+   (mu4e-autotask-test--body-matches-p
+    (concat
+     "MIME-Version: 1.0\n"
+     "Content-Type: multipart/mixed; boundary=\"b\"\n"
+     "\n"
+     "--b\n"
+     "Content-Type: text/plain; charset=us-ascii\n"
+     "\n"
+     "Deployed.\n"
+     "--b\n"
+     "Content-Type: application/octet-stream\n"
+     "Content-Transfer-Encoding: base64\n"
+     "\n"
+     (base64-encode-string "env=production")
+     "\n"
+     "--b--\n")
+    "env=production")))
+
+(ert-deftest
+    mu4e-autotask-test-when-body-matches-decoded-case-sensitive
+    ()
+  "Match a transfer-decoded part case-sensitively, ignoring folding."
+  (let ((case-fold-search t))
+    (should-not
+     (mu4e-autotask-test--body-matches-p
+      (mu4e-autotask-test--text-plain-message
+       'quoted-printable "Deployed to ENV=3DPRODUCTION.\n")
+      "env=production"))))
 
 (ert-deftest mu4e-autotask-test-csv-part-found ()
   "`mu4e-autotask-csv-part' returns the first .csv part."

@@ -280,21 +280,24 @@ so callers may match against it with `string-suffix-p' without a nil guard."
 (defun mu4e-autotask-raw-message (msg)
   "Return the raw contents of mu4e message MSG as a unibyte string.
 Read the file literally, without coding-system decoding or end-of-line
-conversion, so the returned bytes match the message as stored on disk."
+conversion, so the returned bytes match the message as stored on disk.
+Body parts keep their Content-Transfer-Encoding, such as quoted-printable
+or base64; `mu4e-autotask-msg-content' returns a part of the current
+message with it undone."
   (with-temp-buffer
     (set-buffer-multibyte nil)
     (insert-file-contents-literally (mu4e-message-readable-path msg))
     (buffer-string)))
 
-(defun mu4e-autotask--find-mime-handle (handle mime-type)
-  "Return the first leaf of the MIME HANDLE tree with MIME-TYPE, or nil.
+(defun mu4e-autotask--find-mime-handle (handle predicate)
+  "Return the first leaf of the MIME HANDLE tree satisfying PREDICATE, or nil.
 A handle whose car is a string is a multipart; recurse into its children."
   (if (stringp (car handle))
       (seq-some
        (lambda (child)
-         (mu4e-autotask--find-mime-handle child mime-type))
+         (mu4e-autotask--find-mime-handle child predicate))
        (cdr handle))
-    (when (string= mime-type (mm-handle-media-type handle))
+    (when (funcall predicate handle)
       handle)))
 
 (defconst mu4e-autotask--smime-types
@@ -358,12 +361,23 @@ any part, or unpack an archive part."
           (mm-archive-decoders nil))
       (mm-dissect-buffer t))))
 
+(defmacro mu4e-autotask--with-dissected-message (spec &rest body)
+  "Bind the MIME handle tree of a message file and run BODY.
+SPEC is (VAR MSG): bind VAR to the dissected file of MSG.  All dissected parts
+are destroyed when BODY exits, so no handle in VAR may be used after BODY."
+  (declare (indent 1) (debug ((symbolp form) body)))
+  `(let ((,(car spec) (mu4e-autotask--dissect-message ,(cadr spec))))
+     (unwind-protect
+         (progn
+           ,@body)
+       (mm-destroy-parts ,(car spec)))))
+
 (defmacro mu4e-autotask--with-mime-handle (spec &rest body)
   "Bind a fresh MIME handle from a message file and run BODY.
 SPEC is (VAR MSG MIME-TYPE): bind VAR to the first MIME-TYPE leaf of MSG's
 dissected message file.  Dissecting the file anew keeps the handle live
-regardless of any stale cached view state.  All dissected parts are destroyed
-when BODY exits, so VAR must not escape BODY.  Signal a `user-error' when the
+regardless of any stale cached view state.  VAR is valid only within BODY, as
+for `mu4e-autotask--with-dissected-message'.  Signal a `user-error' when the
 message has no MIME-TYPE part."
   (declare (indent 1) (debug ((symbolp form form) body)))
   (let ((dissected (make-symbol "dissected"))
@@ -371,16 +385,16 @@ message has no MIME-TYPE part."
         (var (nth 0 spec))
         (msg (nth 1 spec))
         (mime-type (nth 2 spec)))
-    `(let ((,dissected (mu4e-autotask--dissect-message ,msg))
-           (,mtype ,mime-type))
-       (unwind-protect
-           (let ((,var
-                  (or (mu4e-autotask--find-mime-handle
-                       ,dissected ,mtype)
-                      (user-error "No %s part in this message"
-                                  ,mtype))))
-             ,@body)
-         (mm-destroy-parts ,dissected)))))
+    `(mu4e-autotask--with-dissected-message (,dissected ,msg)
+       (let* ((,mtype ,mime-type)
+              (,var
+               (or (mu4e-autotask--find-mime-handle
+                    ,dissected
+                    (lambda
+                      (handle)
+                      (string= ,mtype (mm-handle-media-type handle))))
+                   (user-error "No %s part in this message" ,mtype))))
+         ,@body))))
 
 (defun mu4e-autotask--msg-part-handle (mime-type)
   "Return the MIME handle of the first current message part with MIME-TYPE.
@@ -537,6 +551,25 @@ the URL capture."
   (mu4e-autotask--browse-captured-url
    regexp content description group t))
 
+(defun mu4e-autotask--part-text (handle)
+  "Return MIME HANDLE's text, decoded from its transfer encoding and charset.
+The charset is the Content-Type one, as remapped by `mm-charset-override-alist',
+or UTF-8 if that charset is absent, us-ascii or unknown."
+  ;; ALLOW-OVERRIDE applies `mm-charset-override-alist', as mu4e's default
+  ;; Gnus view does.
+  (let ((coding
+         (mm-charset-to-coding-system
+          (mail-content-type-get
+           (mm-handle-type handle) 'charset)
+          nil t t)))
+    ;; UTF-8 is a superset of ASCII, so it also decodes a mislabelled us-ascii
+    ;; or unknown-charset part the way mu4e's view shows it.
+    (decode-coding-string
+     (mm-get-part handle)
+     (if (or (null coding) (eq (coding-system-base coding) 'us-ascii))
+         'utf-8
+       coding))))
+
 (defun mu4e-autotask-browse-html-url-matching
     (regexp &optional description group)
   "Browse and return the URL captured by REGEXP in the current HTML body.
@@ -550,41 +583,56 @@ this otherwise follows with the body as CONTENT, except that it removes no
 quoted-printable soft line breaks, as the decoded body has none left.  Signal a
 `user-error' if the message has no text/html part."
   (save-match-data
-    (let*
-        ((handle (mu4e-autotask--msg-part-handle "text/html"))
-         ;; ALLOW-OVERRIDE applies `mm-charset-override-alist', as mu4e's
-         ;; default Gnus view does.
-         (coding
-          (mm-charset-to-coding-system
-           (mail-content-type-get
-            (mm-handle-type handle) 'charset)
-           nil t t)))
-      (mu4e-autotask--browse-captured-url
-       regexp
-       ;; UTF-8 is a superset of ASCII, so it also decodes a mislabelled
-       ;; us-ascii or unknown-charset body the way mu4e's HTML view shows it.
-       (decode-coding-string
-        (mm-get-part handle)
-        (if (or (null coding)
-                (eq (coding-system-base coding) 'us-ascii))
-            'utf-8
-          coding))
-       description group nil))))
+    (mu4e-autotask--browse-captured-url
+     regexp
+     (mu4e-autotask--part-text
+      (mu4e-autotask--msg-part-handle "text/html"))
+     description group nil)))
+
+(defun mu4e-autotask--decoded-text-part-matches-p (msg regexp)
+  "Return non-nil if REGEXP matches a decoded text part of MSG.
+Match the text of each text part, as `mu4e-autotask--part-text' decodes it, to
+complement a match against `mu4e-autotask-raw-message' of MSG.  Signal a
+`user-error' when MSG is unsupported, as
+`mu4e-autotask--refuse-unsupported-parts' defines."
+  ;; Keep Gnus's diagnostics on malformed encodings out of the echo area.
+  (let ((inhibit-message t))
+    (mu4e-autotask--with-dissected-message (dissected msg)
+      (mu4e-autotask--find-mime-handle
+       dissected
+       (lambda (handle)
+         (and (string-prefix-p "text/" (mm-handle-media-type handle))
+              (string-match-p
+               regexp (mu4e-autotask--part-text handle))))))))
 
 (defun mu4e-autotask-when-body-matches
     (msg regexp action &optional skip-message)
-  "Call ACTION with MSG when REGEXP matches the raw message of MSG.
-Match REGEXP against `mu4e-autotask-raw-message' of MSG (headers and body).  On
-a match, call ACTION with MSG and return its value.  Otherwise message
-SKIP-MESSAGE, when it is non-nil, and return nil without calling ACTION.
-Matching is case-sensitive.
+  "Call ACTION with MSG when REGEXP matches the headers or body of MSG.
+Match REGEXP against `mu4e-autotask-raw-message' of MSG and, failing that,
+against the text of each text part, decoded from its transfer encoding and
+charset.  Matching is case-sensitive.  On a match, call ACTION with MSG and
+return its value.  Otherwise message SKIP-MESSAGE, when it is non-nil, and
+return nil without calling ACTION.  When the raw match misses, signal a
+`user-error' if any line of MSG, even in a body or an attached message, declares
+an S/MIME application/pkcs7-mime or application/x-pkcs7-mime part, an
+application/octet-stream part with an `smime-type' parameter, or a transfer
+encoding that RFC 2045 does not define.
+
+REGEXP can contain non-ASCII text, which matches in text parts; headers are
+matched only as stored.  A text part is decoded as the HTML body is for
+`mu4e-autotask-browse-html-url-matching', so a charset declared only inside
+HTML is not consulted, and an HTML part is matched as its source: text written
+there as character references must be matched as such.  Only raw bytes are
+matched in an encrypted part, which is not decrypted, and in an attached
+message (message/rfc822), such as a forwarded message.
 
 This guards an action function that should run only for a subset of the messages
 its rule matches: a sender that sends several kinds of notification under one
-subject, told apart only by a marker somewhere in the raw message."
+subject, told apart only by a marker somewhere in the message."
   ;; Bind `case-fold-search' for a case-sensitive, caller-independent match.
   (let ((case-fold-search nil))
-    (if (string-match-p regexp (mu4e-autotask-raw-message msg))
+    (if (or (string-match-p regexp (mu4e-autotask-raw-message msg))
+            (mu4e-autotask--decoded-text-part-matches-p msg regexp))
         (funcall action msg)
       (when skip-message
         (message "%s" skip-message))

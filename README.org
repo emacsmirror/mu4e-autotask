@@ -125,7 +125,9 @@ or Org capture and once in org-gcal.
 
 Reading the current message:
 
-- =(mu4e-autotask-raw-message MSG)= :: the raw message as a string.
+- =(mu4e-autotask-raw-message MSG)= :: the headers and body as a unibyte string,
+  as stored on disk, with body parts still in their transfer encoding (such as
+  quoted-printable or base64).
 - =(mu4e-autotask-html-content)= / =(mu4e-autotask-text-content)= :: the
   text/html and text/plain bodies.
 - =(mu4e-autotask-msg-content MIME-TYPE)= :: the body of the first part of a
@@ -180,12 +182,16 @@ Acting on the message:
   quoted-printable soft line breaks are removed from the captured URL, as the
   decoded body has none left.  Signals a =user-error= if no HTML part exists.
 - =(mu4e-autotask-when-body-matches MSG REGEXP ACTION &optional SKIP-MESSAGE)= ::
-  call =ACTION= with =MSG= when =REGEXP= matches the raw message of =MSG=
-  (headers and body), returning its value; otherwise message =SKIP-MESSAGE= (when
-  non-nil) and return nil without calling =ACTION=.  Matching is case-sensitive.
-  Use it to guard an action that should run only for a subset of the messages its
-  rule matches — when one sender emails several kinds of notification under one
-  subject, told apart only by a marker somewhere in the raw message.
+  call =ACTION= with =MSG= when =REGEXP= matches the headers or body of =MSG=,
+  returning its value; otherwise message =SKIP-MESSAGE= (when non-nil) and return
+  nil without calling =ACTION=.  Text parts are also matched decoded from their
+  transfer encoding and charset, so =REGEXP= can contain non-ASCII text.
+  Matching is case-sensitive.  When =REGEXP= misses the message as stored,
+  signals a =user-error= for a message with a part this package does not
+  support, such as an encrypted or opaque-signed S/MIME one.  Use it to guard an
+  action that should run only for a subset of the messages its rule matches —
+  when one sender emails several kinds of notification under one subject, told
+  apart only by a marker somewhere in the message.
 - =(mu4e-autotask-create-org-gcal-event TARGET TITLE TIMESTAMP &key LOCATION DESCRIPTION)= ::
   record an event in Google Calendar with
   [[https://github.com/kidd/org-gcal.el][org-gcal]]: append an entry for it to
@@ -268,13 +274,13 @@ Save all photo attachments:
 
 Run an action only for a subset of the messages a rule matches — when one sender
 emits several kinds of notification under a single subject, told apart by a
-marker somewhere in the raw message — with =mu4e-autotask-when-body-matches=:
+marker somewhere in the message — with =mu4e-autotask-when-body-matches=:
 
 #+begin_src emacs-lisp
 (defun my-handle-production-alert (msg)
   "Open the alert dashboard only when MSG is a production alert.
 The sender emails staging and production alerts under one subject; only the
-production ones carry \"env=production\" in the raw message."
+production ones carry \"env=production\" in the message."
   (mu4e-autotask-when-body-matches
    msg "env=production" #'my-open-alert-dashboard
    "Not a production alert; nothing to do"))
