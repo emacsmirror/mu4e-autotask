@@ -60,10 +60,11 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y mu4e
-          dir="$(dirname "$(dpkg -L mu4e | grep -m1 '/mu4e-message\.el$')")"
-          if [ ! -d "$dir" ]; then
-            dir="$(dirname "$(find /usr/share/emacs -name mu4e-message.el | head -1)")"
+          files="$(dpkg -L mu4e)"
+          if ! file="$(grep -m1 '/mu4e-message\.el$' <<<"$files")" || [ ! -f "$file" ]; then
+            file="$(find /usr/share/emacs -name mu4e-message.el -print -quit)"
           fi
+          dir="$(dirname "${file:?mu4e-message.el not found}")"
           echo "Found mu4e in: $dir"
           sudo find "$dir" -name '*.elc' -delete
           echo "MU4E_LISP_DIR=$dir" >>"$GITHUB_ENV"
