@@ -3053,7 +3053,22 @@ would strip CR and reinterpret high bytes."
     (mu4e-autotask-test--with-mime-parts (list
                                           (mu4e-autotask-test--part
                                            "plain text"))
-      (should-error (mu4e-autotask-html-content) :type 'user-error))))
+      (should
+       (equal
+        (should-error (mu4e-autotask-html-content))
+        '(user-error "No text/html part in this message")))
+      (should
+       (equal
+        (should-error (mu4e-autotask-msg-content "text/calendar"))
+        '(user-error "No text/calendar part in this message"))))
+    (mu4e-autotask-test--with-mime-parts (list
+                                          (mu4e-autotask-test--part
+                                           "<p>html</p>"
+                                           "text/html"))
+      (should
+       (equal
+        (should-error (mu4e-autotask-text-content))
+        '(user-error "No text/plain part in this message"))))))
 
 (ert-deftest mu4e-autotask-test-msg-content-single-part ()
   "Content accessors read a message the view lists no part for from its file.
