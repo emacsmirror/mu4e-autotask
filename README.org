@@ -161,6 +161,13 @@ Acting on the message:
   =Opening <url>= on success; on no match, or when the capture group is empty or
   becomes empty after the cleanup, it messages about the missing DESCRIPTION
   (default ="URL"=) and returns nil.
+
+  On a quoted-printable body, REGEXP must match ~=3D~ for ~=~, and the browsed
+  URL keeps ~=3D~.  To match the decoded body instead, use
+  =mu4e-autotask-browse-html-url-matching= for HTML, or, for plain text, pass
+  =(mu4e-autotask-text-content)= as CONTENT and keep newlines out of the URL
+  capture.  See the docstring of =mu4e-autotask-browse-url-matching= for the
+  exact rules.
 - =(mu4e-autotask-browse-html-url-matching REGEXP &optional DESCRIPTION GROUP)= ::
   as above, with CONTENT the current message's text/html body decoded from its
   transfer encoding and its Content-Type charset, as remapped by

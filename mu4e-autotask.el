@@ -454,7 +454,17 @@ U+0080-U+009F is never remapped to a Windows-1252 character.  Matching is
 case-sensitive regardless of the ambient `case-fold-search'.  Message
 \"Opening <url>\" on success.  When REGEXP does not match, or its capture group
 is empty or becomes empty after the cleanup, message about the missing
-DESCRIPTION (default \"URL\") and return nil."
+DESCRIPTION (default \"URL\") and return nil.
+
+In unencoded or already decoded text, soft-break removal drops a literal
+`=' before a captured newline.  No other quoted-printable escapes are
+decoded.  In a quoted-printable body, REGEXP must match `=3D' for `=', and
+the browsed URL retains `=3D'.
+
+To match the transfer-decoded body, use
+`mu4e-autotask-browse-html-url-matching' for HTML.  For plain text, pass the
+result of `mu4e-autotask-text-content' as CONTENT and exclude newlines from
+the URL capture."
   (mu4e-autotask--browse-captured-url
    regexp content description group t))
 

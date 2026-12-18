@@ -3443,6 +3443,12 @@ then decodes to a single `&'."
        "href=\\(https://[^>]+\\)>" "href=https://x/a&am=\r\np;b>")
       (should (equal mu4e-autotask-test--browsed "https://x/a&b")))))
 
+(ert-deftest mu4e-autotask-test-browse-url-matching-keeps-qp-escapes
+    ()
+  "Quoted-printable escapes other than soft line breaks stay undecoded."
+  (mu4e-autotask-test--should-browse-whole
+   "https://x/?a=3Db" "https://x/?a=3Db"))
+
 (ert-deftest mu4e-autotask-test-browse-url-matching-empty-capture ()
   "A matching REGEXP whose capture group is empty takes the miss path.
 `browse-url' is not called and the function returns nil rather than visiting an
