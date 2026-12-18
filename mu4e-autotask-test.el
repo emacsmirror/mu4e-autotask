@@ -3055,6 +3055,29 @@ would strip CR and reinterpret high bytes."
                                            "plain text"))
       (should-error (mu4e-autotask-html-content) :type 'user-error))))
 
+(ert-deftest mu4e-autotask-test-msg-content-single-part ()
+  "Content accessors read a message the view lists no part for from its file.
+mu4e lists no part for a single-part text/plain message without a `format'
+parameter."
+  (let ((file (make-temp-file "mu4e-autotask-test")))
+    (unwind-protect
+        (progn
+          (with-temp-file file
+            (insert
+             "Content-Type: text/plain; charset=utf-8\n"
+             "Content-Transfer-Encoding: base64\n\n"
+             (base64-encode-string "plain text")
+             "\n"))
+          (cl-letf (((symbol-function 'mu4e-message-at-point)
+                     (lambda (&optional _noerror) `(:path ,file))))
+            (mu4e-autotask-test--with-mime-parts nil
+              (should
+               (equal (mu4e-autotask-text-content) "plain text"))
+              (should-error
+               (mu4e-autotask-html-content)
+               :type 'user-error))))
+      (delete-file file))))
+
 (ert-deftest mu4e-autotask-test-browse-html-url-matching ()
   "Open the link in the HTML part rather than one in the plain-text part."
   (mu4e-autotask-test--with-cleanup

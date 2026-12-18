@@ -281,6 +281,48 @@ conversion, so the returned bytes match the message as stored on disk."
     (insert-file-contents-literally (mu4e-message-readable-path msg))
     (buffer-string)))
 
+(defun mu4e-autotask--find-mime-handle (handle mime-type)
+  "Return the first leaf of the MIME HANDLE tree with MIME-TYPE, or nil.
+A handle whose car is a string is a multipart; recurse into its children."
+  (if (stringp (car handle))
+      (seq-some
+       (lambda (child)
+         (mu4e-autotask--find-mime-handle child mime-type))
+       (cdr handle))
+    (when (string= mime-type (mm-handle-media-type handle))
+      handle)))
+
+(defun mu4e-autotask--dissect-message (msg)
+  "Return the MIME handle tree of mu4e message MSG read from its file."
+  (with-temp-buffer
+    (set-buffer-multibyte nil)
+    (insert-file-contents-literally (mu4e-message-readable-path msg))
+    (mm-dissect-buffer t)))
+
+(defmacro mu4e-autotask--with-mime-handle (spec &rest body)
+  "Bind a fresh MIME handle from a message file and run BODY.
+SPEC is (VAR MSG MIME-TYPE): bind VAR to the first MIME-TYPE leaf of MSG's
+dissected message file.  Dissecting the file anew keeps the handle live
+regardless of any stale cached view state.  All dissected parts are destroyed
+when BODY exits, so VAR must not escape BODY.  Signal a `user-error' when the
+message has no MIME-TYPE part."
+  (declare (indent 1) (debug ((symbolp form form) body)))
+  (let ((dissected (make-symbol "dissected"))
+        (mtype (make-symbol "mime-type"))
+        (var (nth 0 spec))
+        (msg (nth 1 spec))
+        (mime-type (nth 2 spec)))
+    `(let ((,dissected (mu4e-autotask--dissect-message ,msg))
+           (,mtype ,mime-type))
+       (unwind-protect
+           (let ((,var
+                  (or (mu4e-autotask--find-mime-handle
+                       ,dissected ,mtype)
+                      (user-error "No %s part in this message"
+                                  ,mtype))))
+             ,@body)
+         (mm-destroy-parts ,dissected)))))
+
 (defun mu4e-autotask--msg-part-handle (mime-type)
   "Return the MIME handle of the first current message part with MIME-TYPE.
 Signal a `user-error' if the message has no part of MIME-TYPE."
@@ -297,7 +339,13 @@ Signal a `user-error' if the message has no part of MIME-TYPE."
 Its transfer encoding is undone but its charset is not: the value is a unibyte
 string of the part's bytes.  Signal a `user-error' if the message has no part
 of MIME-TYPE."
-  (mm-get-part (mu4e-autotask--msg-part-handle mime-type)))
+  (if (mu4e-view-mime-parts)
+      (mm-get-part (mu4e-autotask--msg-part-handle mime-type))
+    ;; mu4e lists no part for a single-part message whose Content-Type is
+    ;; absent or is text/plain without a `format' parameter.
+    (let ((msg (mu4e-message-at-point)))
+      (mu4e-autotask--with-mime-handle (handle msg mime-type)
+        (mm-get-part handle)))))
 
 (defun mu4e-autotask-html-content ()
   "Return the text/html body of the current mu4e message.
@@ -1039,48 +1087,6 @@ write."
          (org-gcal-post-at-point))))))
 
 ;;; iCalendar RSVP
-
-(defun mu4e-autotask--find-mime-handle (handle mime-type)
-  "Return the first leaf of the MIME HANDLE tree with MIME-TYPE, or nil.
-A handle whose car is a string is a multipart; recurse into its children."
-  (if (stringp (car handle))
-      (seq-some
-       (lambda (child)
-         (mu4e-autotask--find-mime-handle child mime-type))
-       (cdr handle))
-    (when (string= mime-type (mm-handle-media-type handle))
-      handle)))
-
-(defun mu4e-autotask--dissect-message (msg)
-  "Return the MIME handle tree of mu4e message MSG read from its file."
-  (with-temp-buffer
-    (set-buffer-multibyte nil)
-    (insert-file-contents-literally (mu4e-message-readable-path msg))
-    (mm-dissect-buffer t)))
-
-(defmacro mu4e-autotask--with-mime-handle (spec &rest body)
-  "Bind a fresh MIME handle from a message file and run BODY.
-SPEC is (VAR MSG MIME-TYPE): bind VAR to the first MIME-TYPE leaf of MSG's
-dissected message file.  Dissecting the file anew keeps the handle live
-regardless of any stale cached view state.  All dissected parts are destroyed
-when BODY exits, so VAR must not escape BODY.  Signal a `user-error' when the
-message has no MIME-TYPE part."
-  (declare (indent 1) (debug ((symbolp form form) body)))
-  (let ((dissected (make-symbol "dissected"))
-        (mtype (make-symbol "mime-type"))
-        (var (nth 0 spec))
-        (msg (nth 1 spec))
-        (mime-type (nth 2 spec)))
-    `(let ((,dissected (mu4e-autotask--dissect-message ,msg))
-           (,mtype ,mime-type))
-       (unwind-protect
-           (let ((,var
-                  (or (mu4e-autotask--find-mime-handle
-                       ,dissected ,mtype)
-                      (user-error "No %s part in this message"
-                                  ,mtype))))
-             ,@body)
-         (mm-destroy-parts ,dissected)))))
 
 (defun mu4e-autotask--icalendar-read-status ()
   "Prompt for the RSVP status of a calendar invitation.
