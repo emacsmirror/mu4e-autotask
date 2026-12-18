@@ -61,6 +61,7 @@
 ;; is a macro that needs compile-time availability, so a deferred require
 ;; would buy nothing and complicate byte-compilation.
 (require 'gnus-icalendar)
+(require 'gnus-art)
 (require 'org-element)
 (require 'mm-decode)
 (require 'mml)
@@ -293,10 +294,13 @@ A handle whose car is a string is a multipart; recurse into its children."
       handle)))
 
 (defun mu4e-autotask--dissect-message (msg)
-  "Return the MIME handle tree of mu4e message MSG read from its file."
+  "Return the MIME handle tree of mu4e message MSG read from its file.
+Remove the file's CRs first, as mu4e's view does: Gnus finds the header/body
+separator and multipart boundaries only on LF-terminated lines."
   (with-temp-buffer
     (set-buffer-multibyte nil)
     (insert-file-contents-literally (mu4e-message-readable-path msg))
+    (article-remove-cr)
     (mm-dissect-buffer t)))
 
 (defmacro mu4e-autotask--with-mime-handle (spec &rest body)
@@ -337,8 +341,10 @@ Signal a `user-error' if the message has no part of MIME-TYPE."
 (defun mu4e-autotask-msg-content (mime-type)
   "Return the body of the first current message part with MIME-TYPE.
 Its transfer encoding is undone but its charset is not: the value is a unibyte
-string of the part's bytes.  Signal a `user-error' if the message has no part
-of MIME-TYPE."
+string in the part's charset.  As in mu4e's view, CRs are removed from the
+message before transfer decoding: each line's trailing CRs are deleted and any
+remaining CR becomes a newline.  Signal a `user-error' if the message has no
+part of MIME-TYPE."
   (if (mu4e-view-mime-parts)
       (mm-get-part (mu4e-autotask--msg-part-handle mime-type))
     ;; mu4e lists no part for a single-part message whose Content-Type is

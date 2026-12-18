@@ -129,9 +129,9 @@ Reading the current message:
 - =(mu4e-autotask-msg-content MIME-TYPE)= :: the body of the first part of a
   given MIME type.  These three signal a =user-error= if the message has no part
   of the requested type.  They undo the part's transfer encoding but not its
-  charset, returning a unibyte string of its bytes: match it with an ASCII regexp,
-  or =decode-coding-string= it first with the coding system for its Content-Type
-  charset (e.g. ='utf-8=).
+  charset, returning a unibyte string in that charset: match it with an ASCII
+  regexp, or =decode-coding-string= it first with the coding system for its
+  Content-Type charset (e.g. ='utf-8=).
 - =(mu4e-autotask-csv-part)= / =(mu4e-autotask-pdf-part)= :: the first CSV / PDF
   attachment part.
 - =(mu4e-autotask-save-csv-part)= / =(mu4e-autotask-save-part-file PART)= :: save

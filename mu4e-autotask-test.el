@@ -34,6 +34,7 @@
 (require 'ert)
 (require 'cl-lib)
 (require 'mm-decode)
+(require 'qp)
 (require 'org-capture)
 (require 'mu4e-autotask)
 (require 'mu4e-draft)
@@ -197,13 +198,19 @@ Delete the file when BODY exits."
    "MIME-Version: 1.0\n")
   "The leading headers shared by the fixture invitation messages.")
 
-(defun mu4e-autotask-test--invite-headers (method &optional charset)
+(defun mu4e-autotask-test--invite-headers
+    (method &optional charset encoding)
   "Return the headers of a single-part invitation message with METHOD.
-Its text/calendar part declares CHARSET, utf-8 if nil."
+Its text/calendar part declares CHARSET, utf-8 if nil, and the
+Content-Transfer-Encoding ENCODING, a symbol, if non-nil."
   (concat
    mu4e-autotask-test--message-headers
    (format "Content-Type: text/calendar; method=%s; charset=%s\n"
-           method (or charset "utf-8"))
+           method
+           (or charset "utf-8"))
+   (if encoding
+       (format "Content-Transfer-Encoding: %s\n" encoding)
+     "")
    "\n"))
 
 (defun mu4e-autotask-test--write-invite
@@ -685,12 +692,11 @@ around the dispatch, then return the message
   (mu4e-autotask-test--invite-msg
    (mu4e-autotask-test--write-transformed-request regexp rep)))
 
-(defun mu4e-autotask-test--no-summary-msg
-    (&optional subject &rest replacements)
-  "Return a fake REQUEST message with Subject SUBJECT and no SUMMARY.
-SUBJECT is Meeting if nil.  The SUMMARY line is removed first; then each of
-REPLACEMENTS, a (FROM . TO) pair, is applied in order to the iCalendar text with
-`string-replace', so a pair can put back a SUMMARY line without a value."
+(defun mu4e-autotask-test--no-summary-ics (&rest replacements)
+  "Return REQUEST iCalendar text without SUMMARY.
+The SUMMARY line is removed first; then each of REPLACEMENTS, a (FROM . TO)
+pair, is applied in order with `string-replace', so a pair can put back a
+SUMMARY line without a value."
   (let ((ics
          (string-replace
           "SUMMARY:Team meeting\n"
@@ -699,9 +705,18 @@ REPLACEMENTS, a (FROM . TO) pair, is applied in order to the iCalendar text with
     (dolist (replacement replacements)
       (setq ics
             (string-replace (car replacement) (cdr replacement) ics)))
-    (mu4e-autotask-test--raw-invite-msg
-     (concat (mu4e-autotask-test--invite-headers "REQUEST") ics)
-     subject)))
+    ics))
+
+(defun mu4e-autotask-test--no-summary-msg
+    (&optional subject &rest replacements)
+  "Return a fake REQUEST message with Subject SUBJECT and no SUMMARY.
+SUBJECT is Meeting if nil.  REPLACEMENTS apply to its iCalendar text as in
+`mu4e-autotask-test--no-summary-ics'."
+  (mu4e-autotask-test--raw-invite-msg
+   (concat
+    (mu4e-autotask-test--invite-headers "REQUEST")
+    (apply #'mu4e-autotask-test--no-summary-ics replacements))
+   subject))
 
 (defun mu4e-autotask-test--recurring-msg ()
   "Return a fake REQUEST message for an event repeating weekly on Thu and Fri.
@@ -2448,13 +2463,34 @@ titled (no title)."
     mu4e-autotask-test-icalendar-no-summary-reply-mixed-line-endings
     ()
   "An invitation without SUMMARY that mixes CRLF and LF endings is answered.
-Decoding keeps the CRs of mixed endings.  Only the pre-Emacs 31 parser
-accepts such an invitation."
+Its quoted-printable part encodes the CRs, so they survive the CR removal of
+reading the message file, and decoding keeps the CRs of mixed endings.  Only the
+pre-Emacs 31 parser accepts such an invitation."
   (skip-unless (not (featurep 'icalendar-parser)))
   (mu4e-autotask-test--with-rsvp
     (mu4e-autotask-test--should-reply-without-summary
-     (mu4e-autotask-test--no-summary-msg
-      nil '("\n" . "\r\n") '("PRODID:Test\r\n" . "PRODID:Test\n")))))
+     (mu4e-autotask-test--raw-invite-msg
+      (concat
+       (mu4e-autotask-test--invite-headers "REQUEST"
+                                           nil 'quoted-printable)
+       (quoted-printable-encode-string
+        (mu4e-autotask-test--no-summary-ics
+         '("\n" . "\r\n")
+         '("PRODID:Test\r\n" . "PRODID:Test\n"))))))))
+
+(ert-deftest mu4e-autotask-test-icalendar-crlf-message-answered ()
+  "An invitation stored with CRLF line endings is answered."
+  (mu4e-autotask-test--with-rsvp
+    (mu4e-autotask-test--accept-recording-content
+     (mu4e-autotask-test--raw-invite-msg
+      (string-replace
+       "\n" "\r\n"
+       (concat
+        (mu4e-autotask-test--invite-headers "REQUEST")
+        (mu4e-autotask-test--invite-ics "REQUEST")))))
+    (should
+     (string-match-p
+      "PARTSTAT=ACCEPTED" (mu4e-autotask-test--unfolded-reply)))))
 
 (ert-deftest
     mu4e-autotask-test-icalendar-no-summary-reply-lowercase-component
@@ -3081,24 +3117,78 @@ would strip CR and reinterpret high bytes."
         (should-error (mu4e-autotask-text-content))
         '(user-error "No text/plain part in this message"))))))
 
+(defmacro mu4e-autotask-test--with-message-file-at-point
+    (contents &rest body)
+  "Run BODY with the message at point stored in a file holding CONTENTS.
+The view lists no part for that message, so content accessors read the file."
+  (declare (indent 1) (debug (form body)))
+  (let ((file (make-symbol "file")))
+    `(mu4e-autotask-test--with-message-file (,file ,contents)
+       (cl-letf (((symbol-function 'mu4e-message-at-point)
+                  (lambda (&optional _noerror) (list :path ,file))))
+         (mu4e-autotask-test--with-mime-parts nil
+           ,@body)))))
+
 (ert-deftest mu4e-autotask-test-msg-content-single-part ()
   "Content accessors read a message the view lists no part for from its file.
 mu4e lists no part for a single-part text/plain message without a `format'
 parameter."
-  (mu4e-autotask-test--with-message-file
-      (file
-       (concat
-        "Content-Type: text/plain; charset=utf-8\n"
-        "Content-Transfer-Encoding: base64\n\n"
-        (base64-encode-string "plain text")
-        "\n"))
-    (cl-letf (((symbol-function 'mu4e-message-at-point)
-               (lambda (&optional _noerror) `(:path ,file))))
-      (mu4e-autotask-test--with-mime-parts nil
-        (should (equal (mu4e-autotask-text-content) "plain text"))
-        (should-error
-         (mu4e-autotask-html-content)
-         :type 'user-error)))))
+  (mu4e-autotask-test--with-message-file-at-point
+      (concat
+       "Content-Type: text/plain; charset=utf-8\n"
+       "Content-Transfer-Encoding: base64\n\n"
+       (base64-encode-string "plain text")
+       "\n")
+    (should (equal (mu4e-autotask-text-content) "plain text"))
+    (should-error (mu4e-autotask-html-content) :type 'user-error)))
+
+(defun mu4e-autotask-test--crlf-file-text-content (message)
+  "Return `mu4e-autotask-text-content' of MESSAGE stored with CRLF endings.
+MESSAGE is the ASCII text of a message file with LF endings.  The view lists no
+part for it, so the accessor reads the file."
+  (let ((contents (string-replace "\n" "\r\n" message)))
+    (mu4e-autotask-test--with-message-file-at-point contents
+      (mu4e-autotask-text-content))))
+
+(ert-deftest mu4e-autotask-test-msg-content-crlf-single-part ()
+  "Content accessors read a single-part message stored with CRLF endings."
+  (should
+   (equal
+    (mu4e-autotask-test--crlf-file-text-content
+     (concat
+      "Content-Type: text/plain; charset=us-ascii\n"
+      "\n"
+      "plain text\n"))
+    "plain text\n")))
+
+(ert-deftest mu4e-autotask-test-msg-content-crlf-multipart ()
+  "Content accessors read a multipart message stored with CRLF endings."
+  (should
+   (equal
+    (mu4e-autotask-test--crlf-file-text-content
+     (concat
+      "MIME-Version: 1.0\n"
+      "Content-Type: multipart/alternative; boundary=\"b\"\n"
+      "\n"
+      "--b\n"
+      "Content-Type: text/plain; charset=us-ascii\n"
+      "\n"
+      "plain text\n"
+      "--b\n"
+      "Content-Type: text/html; charset=us-ascii\n"
+      "\n"
+      "<p>html</p>\n"
+      "--b--\n"))
+    "plain text")))
+
+(ert-deftest mu4e-autotask-test-msg-content-cr-removal ()
+  "Content accessors delete trailing CRs and turn other CRs into newlines."
+  (mu4e-autotask-test--with-message-file-at-point
+      (concat
+       "Content-Type: text/plain; charset=us-ascii\n"
+       "\n"
+       "plain\rtext\r\r\n")
+    (should (equal (mu4e-autotask-text-content) "plain\ntext\n"))))
 
 (ert-deftest mu4e-autotask-test-browse-html-url-matching ()
   "Open the link in the HTML part rather than one in the plain-text part."

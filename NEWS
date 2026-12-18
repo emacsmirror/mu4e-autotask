@@ -15,6 +15,10 @@ mu4e-autotask NEWS -- history of user-visible changes
     whose only part is text/plain, unless that part's Content-Type
     had a format parameter.
 
+*** Invitations stored with CRLF line endings are answered
+    Answering such an invitation signaled an error before the RSVP
+    was sent.
+
 * Changes in mu4e-autotask 1.1.0 (2026-12-17)
 
 ** Incompatible Changes
