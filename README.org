@@ -206,16 +206,16 @@ Open a link from the HTML body, stopping at the closing quote of its =href=:
    "payment link"))
 #+end_src
 
-Open a URL parsed out of the raw message — e.g. a CI "run failed" notification —
-with =mu4e-autotask-browse-url-matching=, passing =GROUP= 0 for a regexp with no
-capture group:
+Open a URL parsed out of the plain-text body — e.g. a CI "run failed"
+notification — with =mu4e-autotask-browse-url-matching=, passing =GROUP= 0 for
+a regexp with no capture group:
 
 #+begin_src emacs-lisp
-(defun my-handle-github-run-failed (msg)
-  "Open the failed-run URL found in MSG."
+(defun my-handle-github-run-failed (_msg)
+  "Open the failed-run URL in the current message."
   (mu4e-autotask-browse-url-matching
    "https://github\\.com/[^ \t\n\"]+/runs/[0-9]+"
-   (mu4e-autotask-raw-message msg) "run URL" 0))
+   (mu4e-autotask-text-content) "run URL" 0))
 #+end_src
 
 When the miss path needs to signal rather than message-and-return-nil, hand-roll
