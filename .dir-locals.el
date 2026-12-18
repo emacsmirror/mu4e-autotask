@@ -11,6 +11,7 @@
                                                  (mu4e-autotask-test--with-open-capture . 1)
                                                  (mu4e-autotask-test--with-target-file . 1)
                                                  (mu4e-autotask-test--with-event-file . 1)
+                                                 (mu4e-autotask-test--with-message-file . 1)
                                                  (cl-defstruct . nil)
                                                  (cl-defun . nil)
                                                  (ert-info . nil))))))

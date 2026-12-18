@@ -168,6 +168,27 @@ escapes per RFC 5545.  With OMIT-ORGANIZER, leave out the ORGANIZER property."
     (push file mu4e-autotask-test--files)
     file))
 
+(defmacro mu4e-autotask-test--with-message-file (spec &rest body)
+  "Bind a temp message file and run BODY.
+SPEC is (VAR CONTENTS): bind VAR to a new temp file holding CONTENTS, written
+without conversion so that its bytes and line endings reach the file unchanged.
+Delete the file when BODY exits."
+  (declare (indent 1) (debug ((symbolp form) body)))
+  (let ((var (nth 0 spec)))
+    `(let ((,var (make-temp-file "mu4e-autotask-test")))
+       (unwind-protect
+           (progn
+             (let ((contents ,(nth 1 spec))
+                   (coding-system-for-write 'no-conversion))
+               (cl-assert
+                (stringp contents)
+                nil
+                "CONTENTS is not a string: %S"
+                contents)
+               (write-region contents nil ,var nil 'silent))
+             ,@body)
+         (delete-file ,var)))))
+
 (defconst mu4e-autotask-test--message-headers
   (concat
    "From: Org <org@example.com>\n"
@@ -2994,30 +3015,20 @@ This holds even when mm prefers another charset for the reply's text."
 
 (ert-deftest mu4e-autotask-test-raw-message ()
   "`mu4e-autotask-raw-message' returns the file at the message :path."
-  (let ((file (make-temp-file "mu4e-autotask-test")))
-    (unwind-protect
-        (progn
-          (with-temp-file file
-            (insert "Raw message body"))
-          (should
-           (equal
-            (mu4e-autotask-raw-message `(:path ,file))
-            "Raw message body")))
-      (delete-file file))))
+  (mu4e-autotask-test--with-message-file (file "Raw message body")
+    (should
+     (equal
+      (mu4e-autotask-raw-message `(:path ,file))
+      "Raw message body"))))
 
 (ert-deftest mu4e-autotask-test-raw-message-preserves-bytes ()
   "`mu4e-autotask-raw-message' returns file bytes verbatim.
 CRLF line endings and 8-bit bytes are preserved, unlike a decoding read which
 would strip CR and reinterpret high bytes."
-  (let ((file (make-temp-file "mu4e-autotask-test"))
-        (bytes (unibyte-string ?F ?r ?o ?m 13 10 13 10 ?x 255 13 10)))
-    (unwind-protect
-        (progn
-          (let ((coding-system-for-write 'no-conversion))
-            (write-region bytes nil file))
-          (should
-           (equal (mu4e-autotask-raw-message `(:path ,file)) bytes)))
-      (delete-file file))))
+  (let ((bytes (unibyte-string ?F ?r ?o ?m 13 10 13 10 ?x 255 13 10)))
+    (mu4e-autotask-test--with-message-file (file bytes)
+      (should
+       (equal (mu4e-autotask-raw-message `(:path ,file)) bytes)))))
 
 (ert-deftest mu4e-autotask-test-msg-content ()
   "Content accessors return the body of the matching MIME part."
@@ -3074,24 +3085,20 @@ would strip CR and reinterpret high bytes."
   "Content accessors read a message the view lists no part for from its file.
 mu4e lists no part for a single-part text/plain message without a `format'
 parameter."
-  (let ((file (make-temp-file "mu4e-autotask-test")))
-    (unwind-protect
-        (progn
-          (with-temp-file file
-            (insert
-             "Content-Type: text/plain; charset=utf-8\n"
-             "Content-Transfer-Encoding: base64\n\n"
-             (base64-encode-string "plain text")
-             "\n"))
-          (cl-letf (((symbol-function 'mu4e-message-at-point)
-                     (lambda (&optional _noerror) `(:path ,file))))
-            (mu4e-autotask-test--with-mime-parts nil
-              (should
-               (equal (mu4e-autotask-text-content) "plain text"))
-              (should-error
-               (mu4e-autotask-html-content)
-               :type 'user-error))))
-      (delete-file file))))
+  (mu4e-autotask-test--with-message-file
+      (file
+       (concat
+        "Content-Type: text/plain; charset=utf-8\n"
+        "Content-Transfer-Encoding: base64\n\n"
+        (base64-encode-string "plain text")
+        "\n"))
+    (cl-letf (((symbol-function 'mu4e-message-at-point)
+               (lambda (&optional _noerror) `(:path ,file))))
+      (mu4e-autotask-test--with-mime-parts nil
+        (should (equal (mu4e-autotask-text-content) "plain text"))
+        (should-error
+         (mu4e-autotask-html-content)
+         :type 'user-error)))))
 
 (ert-deftest mu4e-autotask-test-browse-html-url-matching ()
   "Open the link in the HTML part rather than one in the plain-text part."
@@ -3517,112 +3524,92 @@ With `case-fold-search' bound to t, a case-mismatched REGEXP does not match."
 (ert-deftest mu4e-autotask-test-when-body-matches-runs-action ()
   "`mu4e-autotask-when-body-matches' calls ACTION with MSG on a body match.
 It returns ACTION's value."
-  (let ((file (make-temp-file "mu4e-autotask-test"))
-        (seen 'unset))
-    (unwind-protect
-        (progn
-          (with-temp-file file
-            (insert "Payment site: epaslaugos.lt\n"))
-          (let ((msg `(:path ,file)))
-            (should
-             (eq
-              (mu4e-autotask-when-body-matches
-               msg "epaslaugos\\.lt"
-               (lambda (m)
-                 (setq seen m)
-                 'done))
-              'done))
-            (should (eq seen msg))))
-      (delete-file file))))
+  (let ((seen 'unset))
+    (mu4e-autotask-test--with-message-file
+        (file "Payment site: epaslaugos.lt\n")
+      (let ((msg `(:path ,file)))
+        (should
+         (eq
+          (mu4e-autotask-when-body-matches
+           msg "epaslaugos\\.lt"
+           (lambda (m)
+             (setq seen m)
+             'done))
+          'done))
+        (should (eq seen msg))))))
 
 (ert-deftest mu4e-autotask-test-when-body-matches-skips-and-reports ()
   "`mu4e-autotask-when-body-matches' skips ACTION and reports SKIP-MESSAGE.
 On no match it returns nil and never calls ACTION."
-  (let ((file (make-temp-file "mu4e-autotask-test"))
-        (called nil)
+  (let ((called nil)
         (reported nil))
-    (unwind-protect
-        (progn
-          (with-temp-file file
-            (insert "Payment site: somewhere.else\n"))
-          (cl-letf (((symbol-function 'message)
-                     (lambda (fmt &rest args)
-                       (setq reported (apply #'format fmt args)))))
-            (should
-             (null
-              (mu4e-autotask-when-body-matches
-               `(:path ,file)
-               "epaslaugos\\.lt"
-               (lambda (_m) (setq called t))
-               "Not for epaslaugos.lt; nothing to do")))
-            (should-not called)
-            (should
-             (equal
-              reported "Not for epaslaugos.lt; nothing to do"))))
-      (delete-file file))))
+    (mu4e-autotask-test--with-message-file
+        (file "Payment site: somewhere.else\n")
+      (cl-letf (((symbol-function 'message)
+                 (lambda (fmt &rest args)
+                   (setq reported (apply #'format fmt args)))))
+        (should
+         (null
+          (mu4e-autotask-when-body-matches
+           `(:path ,file)
+           "epaslaugos\\.lt"
+           (lambda (_m) (setq called t))
+           "Not for epaslaugos.lt; nothing to do")))
+        (should-not called)
+        (should
+         (equal reported "Not for epaslaugos.lt; nothing to do"))))))
 
 (ert-deftest
     mu4e-autotask-test-when-body-matches-silent-without-skip-message
     ()
   "Stay silent on no match when SKIP-MESSAGE is nil."
-  (let ((file (make-temp-file "mu4e-autotask-test"))
-        (messaged nil))
-    (unwind-protect
-        (progn
-          (with-temp-file file
-            (insert "nothing relevant here\n"))
-          (cl-letf (((symbol-function 'message)
-                     (lambda (&rest _) (setq messaged t))))
-            (should
-             (null
-              (mu4e-autotask-when-body-matches
-               `(:path ,file) "epaslaugos\\.lt" #'ignore)))
-            (should-not messaged)))
-      (delete-file file))))
+  (let ((messaged nil))
+    (mu4e-autotask-test--with-message-file (file
+                                            "nothing relevant here\n")
+      (cl-letf (((symbol-function 'message)
+                 (lambda (&rest _) (setq messaged t))))
+        (should
+         (null
+          (mu4e-autotask-when-body-matches
+           `(:path ,file) "epaslaugos\\.lt" #'ignore)))
+        (should-not messaged)))))
 
 (ert-deftest mu4e-autotask-test-when-body-matches-matches-headers ()
   "`mu4e-autotask-when-body-matches' matches the whole raw message, headers too.
 A marker present only in a header still fires ACTION."
-  (let ((file (make-temp-file "mu4e-autotask-test"))
-        (fired nil))
-    (unwind-protect
-        (progn
-          (with-temp-file file
-            (insert
-             "From: alerts@example.com\n"
-             "X-Environment: env=production\n"
-             "Subject: alert\n"
-             "\n"
-             "Body has no marker here.\n"))
-          (should
-           (eq
-            (mu4e-autotask-when-body-matches
-             `(:path ,file) "env=production"
-             (lambda (_m)
-               (setq fired t)
-               'done))
-            'done))
-          (should fired))
-      (delete-file file))))
+  (let ((fired nil))
+    (mu4e-autotask-test--with-message-file
+        (file
+         (concat
+          "From: alerts@example.com\n"
+          "X-Environment: env=production\n"
+          "Subject: alert\n"
+          "\n"
+          "Body has no marker here.\n"))
+      (should
+       (eq
+        (mu4e-autotask-when-body-matches
+         `(:path ,file) "env=production"
+         (lambda (_m)
+           (setq fired t)
+           'done))
+        'done))
+      (should fired))))
 
 (ert-deftest mu4e-autotask-test-when-body-matches-case-sensitive ()
   "`mu4e-autotask-when-body-matches' matches case-sensitively, ignoring folding.
 A case-mismatched marker does not fire ACTION under `case-fold-search'."
-  (let ((file (make-temp-file "mu4e-autotask-test"))
-        (called nil)
+  (let ((called nil)
         (case-fold-search t))
-    (unwind-protect
-        (progn
-          (with-temp-file file
-            (insert "Marker: ENV=PRODUCTION\n"))
-          (should
-           (null
-            (mu4e-autotask-when-body-matches
-             `(:path ,file)
-             "env=production"
-             (lambda (_m) (setq called t)))))
-          (should-not called))
-      (delete-file file))))
+    (mu4e-autotask-test--with-message-file
+        (file "Marker: ENV=PRODUCTION\n")
+      (should
+       (null
+        (mu4e-autotask-when-body-matches
+         `(:path ,file)
+         "env=production"
+         (lambda (_m) (setq called t)))))
+      (should-not called))))
 
 (ert-deftest mu4e-autotask-test-csv-part-found ()
   "`mu4e-autotask-csv-part' returns the first .csv part."
