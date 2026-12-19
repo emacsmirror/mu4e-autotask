@@ -355,10 +355,12 @@ any part, or unpack an archive part."
     ;; Dissect only the part headers checked above: decrypting would
     ;; dissect new ones, and decrypting or verifying may prompt.  Unpacking
     ;; an archive would run an external decoder and add the extracted files
-    ;; as parts the check never saw.
+    ;; as parts the check never saw.  Keep an open view's `cid:' lookups on
+    ;; its own live handles.
     (let ((mm-decrypt-option 'never)
           (mm-verify-option 'never)
-          (mm-archive-decoders nil))
+          (mm-archive-decoders nil)
+          (mm-content-id-alist nil))
       (mm-dissect-buffer t))))
 
 (defmacro mu4e-autotask--with-dissected-message (spec &rest body)

@@ -4191,6 +4191,39 @@ A raw match runs ACTION without reading the parts."
        'quoted-printable "Deployed to ENV=3DPRODUCTION.\n")
       "env=production"))))
 
+(ert-deftest mu4e-autotask-test-dissection-keeps-view-content-ids ()
+  "Reading a message's parts keeps an open view's inline images resolvable."
+  (let*
+      ((mm-content-id-alist nil)
+       (message
+        (concat
+         "MIME-Version: 1.0\n"
+         "Content-Type: multipart/related; boundary=\"b\"\n"
+         "\n"
+         "--b\n"
+         "Content-Type: text/html; charset=us-ascii\n"
+         "\n"
+         "<p>Deployed.</p><img src=\"cid:logo@example\" alt=\"logo\">\n"
+         "--b\n"
+         "Content-Type: image/png\n"
+         "Content-ID: <logo@example>\n"
+         "Content-Transfer-Encoding: base64\n"
+         "\n"
+         "iVBORw0KGgo=\n"
+         "--b--\n"))
+       (view-handles
+        (with-temp-buffer
+          (insert message)
+          (mm-dissect-buffer t))))
+    (unwind-protect
+        (let ((view-image (mm-get-content-id "logo@example")))
+          (should (buffer-live-p (mm-handle-buffer view-image)))
+          (should-not
+           (mu4e-autotask-test--body-matches-p
+            message "env=production"))
+          (should (eq (mm-get-content-id "logo@example") view-image)))
+      (mm-destroy-parts view-handles))))
+
 (ert-deftest mu4e-autotask-test-csv-part-found ()
   "`mu4e-autotask-csv-part' returns the first .csv part."
   (mu4e-autotask-test--with-mime-parts '((:filename
