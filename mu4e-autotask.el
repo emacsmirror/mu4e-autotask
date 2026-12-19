@@ -1371,6 +1371,11 @@ strip it from the reply."
            (replace-regexp-in-string "^SUMMARY:.*\n" "" built t t)
          built)))))
 
+;; mu4e 1.14 copies the parent's parts of these types into a reply; the RSVP
+;; binds it to nil so it carries none of the invitation's parts.  Declared
+;; because mu4e before 1.14 lacks it, yet the binding must be dynamic.
+(defvar mu4e-compose-reply-include-mime-types)
+
 ;; This intentionally parallels mu4e's own `mu4e-icalendar-reply' rather
 ;; than delegating to it: loading mu4e-icalendar installs global advice on
 ;; `gnus-icalendar-reply'; its gnus-icalendar org-capture/diary side effects
@@ -1385,7 +1390,8 @@ compose buffer current and return the organizer address the reply goes to."
           (mu4e-autotask--icalendar-build-reply handle event status))
          (organizer (mu4e-autotask--icalendar-organizer msg event))
          (message-signature nil)
-         (message-cite-function #'mu4e-message-cite-nothing))
+         (message-cite-function #'mu4e-message-cite-nothing)
+         (mu4e-compose-reply-include-mime-types nil))
     (unless reply
       (user-error "Cannot build the iTIP reply for this invitation"))
     (let ((reply-buffer

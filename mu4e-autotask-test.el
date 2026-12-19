@@ -3009,6 +3009,26 @@ failed or quit send) would mail the next invitation's reply instead."
           (should
            (string-match-p "UID:test-uid-1" (buffer-string))))))))
 
+(defvar mu4e-compose-reply-include-mime-types)
+
+(ert-deftest mu4e-autotask-test-icalendar-reply-copies-no-parts ()
+  "The RSVP copies no part of the invitation into the reply.
+mu4e's reply copies the parts whose types
+`mu4e-compose-reply-include-mime-types' lists."
+  (mu4e-autotask-test--with-rsvp
+    (let ((mu4e-compose-reply-include-mime-types '("text/x-patch"))
+          (included 'unset))
+      (cl-letf (((symbol-function 'mu4e-compose-reply-to)
+                 (lambda (to)
+                   (setq included
+                         mu4e-compose-reply-include-mime-types)
+                   (mu4e-autotask-test--reply-to to))))
+        (mu4e-autotask-test--dispatch-rsvp
+         (mu4e-autotask-test--request-msg)
+         #'mu4e-autotask-test--choose-accept
+         #'ignore))
+      (should (null included)))))
+
 (defun mu4e-autotask-test--reply-to-finished (to)
   "Stand-in for `mu4e-compose-reply-to' that finishes the draft as mu4e does.
 Create the draft to TO as `mu4e-autotask-test--reply-to' does, then finish
