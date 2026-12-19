@@ -15,6 +15,15 @@ mu4e-autotask NEWS -- history of user-visible changes
     or opaque-signed S/MIME part or one in a nonstandard transfer
     encoding, now signals an error instead of returning nil.
 
+*** Parts in nonstandard transfer encodings are refused
+    Helpers that find parts of the message open in mu4e's view, such
+    as `mu4e-autotask-text-content',
+    `mu4e-autotask-browse-html-url-matching' and
+    `mu4e-autotask-for-each-attachment', now signal an error for a
+    message with a part in a transfer encoding that RFC 2045 does not
+    define, such as x-uuencode.  So does
+    `mu4e-autotask-save-part-file' for such a part.
+
 ** Bug Fixes
 
 *** An org-gcal load failure no longer blocks RSVPs without a target

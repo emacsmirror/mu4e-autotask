@@ -268,14 +268,57 @@ Adds an \"Execute automation\" entry to `mu4e-view-actions'."
   "Return non-nil if mu4e MIME PART is an attachment, not an inline body part."
   (plist-get part :attachment-like))
 
+(defun mu4e-autotask--check-encodings (handles)
+  "Signal a `user-error' unless this package decodes each part of HANDLES.
+HANDLES is a MIME handle tree, as `mu4e-autotask--mime-leaves' takes.  A part is
+checked by the transfer encoding Gnus recorded for it, not by its header as
+written, so a value Gnus reads as none or as an RFC 2045 encoding is accepted
+and decoded as Gnus reads it.  Examples are \"nil\" in any letter case and a
+single-part message's top-level header written as an RFC 2047 encoded word,
+which mu4e's view decodes before dissecting.  An attached message/rfc822 part is
+also refused if any line of it, as stored, declares a transfer encoding that RFC
+2045 does not define, as `mu4e-autotask--refuse-unsupported-encodings' checks."
+  ;; mu4e lists handles that Gnus's dissection of the view also holds.
+  (dolist (handle
+           (seq-uniq (mu4e-autotask--mime-leaves handles) #'eq))
+    ;; Gnus records a part without the header, or with the value nil, as nil.
+    (when-let* ((encoding (mm-handle-encoding handle)))
+      (mu4e-autotask--check-transfer-encoding (symbol-name encoding)))
+    ;; Gnus dissects an attached message only to show it inline.  Read its
+    ;; lines as stored, as a message file's are.
+    (when (equal (mm-handle-media-type handle) "message/rfc822")
+      (with-current-buffer (mm-handle-buffer handle)
+        (mu4e-autotask--refuse-unsupported-encodings)))))
+
+(defun mu4e-autotask--view-mime-parts ()
+  "Return `mu4e-view-mime-parts' after checking the viewed message's encodings.
+Signal a `user-error' if a part of the message, or a line of an attached
+message, declares a transfer encoding that RFC 2045 does not define, as
+`mu4e-autotask--check-encodings' reads it.  When mu4e lists any part, check
+those and every part of the variable `gnus-article-mime-handles', Gnus's
+dissection of the viewed message, which also holds parts mu4e does not list,
+such as the non-root parts of a multipart/related."
+  (let ((parts (mu4e-view-mime-parts)))
+    ;; Outside a view no part is listed, and `gnus-article-mime-handles' does
+    ;; not describe the message.  The listed parts are checked too because
+    ;; mu4e's xwidget renderer leaves that variable unset.
+    (when parts
+      (mu4e-autotask--check-encodings
+       (cons
+        gnus-article-mime-handles
+        (mapcar (lambda (part) (plist-get part :handle)) parts))))
+    parts))
+
 (defun mu4e-autotask--attachment-parts ()
   "Return the attachment parts of the current mu4e message.
-Filters `mu4e-view-mime-parts' to the parts mu4e marks as attachment-like,
-excluding inline body parts (those for which mu4e invents a filename and leaves
-`:attachment-like' nil).  Every returned part has a non-nil string `:filename',
-so callers may match against it with `string-suffix-p' without a nil guard."
+Filters `mu4e-autotask--view-mime-parts' to the parts mu4e marks as
+attachment-like, excluding inline body parts (those for which mu4e invents a
+filename and leaves `:attachment-like' nil).  Every returned part has a non-nil
+string `:filename', so callers may match against it with `string-suffix-p'
+without a nil guard."
   (seq-filter
-   #'mu4e-autotask--attachment-like-p (mu4e-view-mime-parts)))
+   #'mu4e-autotask--attachment-like-p
+   (mu4e-autotask--view-mime-parts)))
 
 (defun mu4e-autotask-raw-message (msg)
   "Return the raw contents of mu4e message MSG as a unibyte string.
@@ -289,16 +332,18 @@ message with it undone."
     (insert-file-contents-literally (mu4e-message-readable-path msg))
     (buffer-string)))
 
-(defun mu4e-autotask--find-mime-handle (handle predicate)
-  "Return the first leaf of the MIME HANDLE tree satisfying PREDICATE, or nil.
-A handle whose car is a string is a multipart; recurse into its children."
-  (if (stringp (car handle))
-      (seq-some
-       (lambda (child)
-         (mu4e-autotask--find-mime-handle child predicate))
-       (cdr handle))
-    (when (funcall predicate handle)
-      handle)))
+(defun mu4e-autotask--mime-leaves (handles)
+  "Return the leaf handles of the MIME HANDLES tree, in order.
+HANDLES is a leaf, whose car is its buffer, a multipart, whose car is its type,
+or a list of such handles, as `mm-merge-handles' returns for a message with an
+attached message shown inline."
+  (if (bufferp (car handles))
+      (list handles)
+    (mapcan
+     (lambda (handle)
+       (unless (stringp handle)
+         (mu4e-autotask--mime-leaves handle)))
+     handles)))
 
 (defconst mu4e-autotask--smime-types
   '("application/pkcs7-mime" "application/x-pkcs7-mime")
@@ -318,6 +363,15 @@ ENCODING is a Content-Transfer-Encoding value, a string in any letter case."
     (user-error "Unsupported Content-Transfer-Encoding: %s"
                 encoding)))
 
+(defun mu4e-autotask--refuse-unsupported-encodings ()
+  "Signal a `user-error' if the current buffer declares an unsupported encoding.
+That is a Content-Transfer-Encoding that RFC 2045 does not define, on any line
+of the buffer, in a part header or not."
+  (dolist (encoding
+           (mail-fetch-field "content-transfer-encoding" nil nil t))
+    (mu4e-autotask--check-transfer-encoding
+     (mail-header-strip-cte encoding))))
+
 (defun mu4e-autotask--refuse-unsupported-parts ()
   "Signal a `user-error' if the message in the current buffer is unsupported.
 This package supports neither S/MIME parts that enclose their content nor
@@ -327,10 +381,7 @@ if any line of it, in a part header or not, declares a Content-Type in
 `smime-type' parameter, or a Content-Transfer-Encoding that RFC 2045 does not
 define.  Checking every line, including one quoted in a body or an attached
 message, needs no MIME parsing and covers every part header Gnus reads."
-  (dolist (encoding
-           (mail-fetch-field "content-transfer-encoding" nil nil t))
-    (mu4e-autotask--check-transfer-encoding
-     (mail-header-strip-cte encoding)))
+  (mu4e-autotask--refuse-unsupported-encodings)
   (dolist (type (mail-fetch-field "content-type" nil nil t))
     (let ((ctl (mail-header-parse-content-type type)))
       (when (member (car ctl) mu4e-autotask--smime-types)
@@ -390,22 +441,23 @@ message has no MIME-TYPE part."
     `(mu4e-autotask--with-dissected-message (,dissected ,msg)
        (let* ((,mtype ,mime-type)
               (,var
-               (or (mu4e-autotask--find-mime-handle
-                    ,dissected
-                    (lambda
-                      (handle)
-                      (string= ,mtype (mm-handle-media-type handle))))
+               (or (seq-find
+                    (lambda (handle)
+                      (string= ,mtype (mm-handle-media-type handle)))
+                    (mu4e-autotask--mime-leaves ,dissected))
                    (user-error "No %s part in this message" ,mtype))))
          ,@body))))
 
 (defun mu4e-autotask--msg-part-handle (mime-type)
   "Return the MIME handle of the first current message part with MIME-TYPE.
-Signal a `user-error' if the message has no part of MIME-TYPE."
+Signal a `user-error' if the message has no part of MIME-TYPE or has a part in a
+transfer encoding that RFC 2045 does not define, as
+`mu4e-autotask--check-encodings' reads it."
   (plist-get
    (or (seq-find
         (lambda (part)
           (string= mime-type (plist-get part :mime-type)))
-        (mu4e-view-mime-parts))
+        (mu4e-autotask--view-mime-parts))
        (user-error "No %s part in this message" mime-type))
    :handle))
 
@@ -415,15 +467,18 @@ Its transfer encoding is undone but its charset is not: the value is a unibyte
 string in the part's charset.  As in mu4e's view, CRs are removed from the
 message before transfer decoding: each line's trailing CRs are deleted and any
 remaining CR becomes a newline.  Signal a `user-error' if the message has no
-part of MIME-TYPE, or if it is read from its file and that file is unsupported:
-any line of it, even in a body or an attached message, declares an S/MIME
-application/pkcs7-mime or application/x-pkcs7-mime part, an
-application/octet-stream part with an `smime-type' parameter, or a transfer
-encoding that RFC 2045 does not define.  The message is read from its file when
-`mu4e-view-mime-parts' lists no part: outside a mu4e view, as in the headers
-buffer, and in a view of a single-part message whose Content-Type is absent or
-is text/plain without a `format' parameter.  A message read from its file is
-not decrypted."
+part of MIME-TYPE or has a part in a transfer encoding that RFC 2045 does not
+define.  When the message is read from its file, also signal one if any line of
+the file, even in a body or an attached message, declares such an encoding, an
+S/MIME application/pkcs7-mime or application/x-pkcs7-mime part, or an
+application/octet-stream part with an `smime-type' parameter.  The message is
+read from its file when `mu4e-view-mime-parts' lists no part: outside a mu4e
+view, as in the headers buffer, and in a view of a single-part message whose
+Content-Type is absent or is text/plain without a `format' parameter.  A
+message read from its file is not decrypted.  A view part's transfer encoding
+is checked as Gnus reads it there, so one it reads as none, such as \"nil\", is
+decoded unchanged, not refused.  In an attached message, every line declaring
+an encoding is checked, as in the file."
   (if (mu4e-view-mime-parts)
       (mm-get-part (mu4e-autotask--msg-part-handle mime-type))
     ;; mu4e lists no part for a single-part message whose Content-Type is
@@ -434,12 +489,12 @@ not decrypted."
 
 (defun mu4e-autotask-html-content ()
   "Return the text/html body of the current mu4e message.
-See `mu4e-autotask-msg-content' for its encoding."
+See `mu4e-autotask-msg-content' for its encoding and the errors it signals."
   (mu4e-autotask-msg-content "text/html"))
 
 (defun mu4e-autotask-text-content ()
   "Return the text/plain body of the current mu4e message.
-See `mu4e-autotask-msg-content' for its encoding."
+See `mu4e-autotask-msg-content' for its encoding and the errors it signals."
   (mu4e-autotask-msg-content "text/plain"))
 
 (defun mu4e-autotask--char-ref-replacement (ref)
@@ -583,7 +638,9 @@ text written there as character references must be matched as such.
 DESCRIPTION and GROUP are as for `mu4e-autotask-browse-url-matching', which
 this otherwise follows with the body as CONTENT, except that it removes no
 quoted-printable soft line breaks, as the decoded body has none left.  Signal a
-`user-error' if the message has no text/html part."
+`user-error' if the message has no text/html part or has a part in a transfer
+encoding that RFC 2045 does not define, as Gnus reads it in mu4e's view, or an
+attached message with a line declaring one."
   (save-match-data
     (mu4e-autotask--browse-captured-url
      regexp
@@ -600,12 +657,12 @@ complement a match against `mu4e-autotask-raw-message' of MSG.  Signal a
   ;; Keep Gnus's diagnostics on malformed encodings out of the echo area.
   (let ((inhibit-message t))
     (mu4e-autotask--with-dissected-message (dissected msg)
-      (mu4e-autotask--find-mime-handle
-       dissected
+      (seq-find
        (lambda (handle)
          (and (string-prefix-p "text/" (mm-handle-media-type handle))
               (string-match-p
-               regexp (mu4e-autotask--part-text handle))))))))
+               regexp (mu4e-autotask--part-text handle))))
+       (mu4e-autotask--mime-leaves dissected)))))
 
 (defun mu4e-autotask-when-body-matches
     (msg regexp action &optional skip-message)
@@ -656,19 +713,28 @@ The comparison ignores case."
 (defun mu4e-autotask-csv-part ()
   "Return the first .csv attachment part of the current message.
 Only attachment parts are considered, not inline body parts.  Signal a
-`user-error' if there is none."
+`user-error' if there is none or the message has a part in a transfer encoding
+that RFC 2045 does not define, as Gnus reads it in mu4e's view, or an attached
+message with a line declaring one."
   (or (seq-find
        #'mu4e-autotask--csv-part-p (mu4e-autotask--attachment-parts))
       (user-error "The expected .CSV attachment not found")))
 
 (defun mu4e-autotask-pdf-part ()
   "Return the first .pdf attachment part of the current message, or nil.
-Only attachment parts are considered, not inline body parts."
+Only attachment parts are considered, not inline body parts.  Signal a
+`user-error' if the message has a part in a transfer encoding that RFC 2045
+does not define, as Gnus reads it in mu4e's view, or an attached message with a
+line declaring one."
   (seq-find
    #'mu4e-autotask--pdf-part-p (mu4e-autotask--attachment-parts)))
 
 (defun mu4e-autotask-save-part-file (part)
-  "Save mu4e message PART to a file and return its path."
+  "Save mu4e message PART to a file and return its path.
+Signal a `user-error' if PART has a transfer encoding that RFC 2045 does not
+define, as Gnus reads it in mu4e's view, or is an attached message with a line
+declaring one."
+  (mu4e-autotask--check-encodings (plist-get part :handle))
   (let ((file-path
          (mu4e-join-paths
           (plist-get part :target-dir) (plist-get part :filename))))
@@ -676,12 +742,16 @@ Only attachment parts are considered, not inline body parts."
     file-path))
 
 (defun mu4e-autotask-save-csv-part ()
-  "Save the first .csv part of the current message and return its path."
+  "Save the first .csv part of the current message and return its path.
+Signal a `user-error' as `mu4e-autotask-csv-part' does."
   (mu4e-autotask-save-part-file (mu4e-autotask-csv-part)))
 
 (defun mu4e-autotask-for-each-attachment (fn)
   "Call FN with the handle and target path of each attachment of the message.
-Only attachment parts are visited, not inline body parts."
+Only attachment parts are visited, not inline body parts.  Signal a
+`user-error' before calling FN if the message has a part in a transfer encoding
+that RFC 2045 does not define, as Gnus reads it in mu4e's view, or an attached
+message with a line declaring one."
   (dolist (part (mu4e-autotask--attachment-parts))
     (funcall fn
              (plist-get part :handle)
@@ -701,7 +771,8 @@ Use the program named by `mu4e-autotask-open-file-command'."
   (run-with-timer delay nil #'delete-file path nil))
 
 (defun mu4e-autotask-open-all-attachments (suffix)
-  "Save and open every attachment of the message whose name ends with SUFFIX."
+  "Save and open every attachment of the message whose name ends with SUFFIX.
+Signal a `user-error' as `mu4e-autotask-for-each-attachment' does."
   (mu4e-autotask-for-each-attachment
    (lambda (handle path)
      (when (string-suffix-p suffix path t)
@@ -718,7 +789,8 @@ Use the program named by `mu4e-autotask-open-file-command'."
     (mm-save-part-to-file handle path)))
 
 (defun mu4e-autotask-download-all-jpgs ()
-  "Save every .jpg attachment of the current mu4e message."
+  "Save every .jpg attachment of the current mu4e message.
+Signal a `user-error' as `mu4e-autotask-for-each-attachment' does."
   (mu4e-autotask-for-each-attachment
    #'mu4e-autotask--save-part-if-jpg))
 

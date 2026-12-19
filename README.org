@@ -132,10 +132,11 @@ Reading the current message:
   text/html and text/plain bodies.
 - =(mu4e-autotask-msg-content MIME-TYPE)= :: the body of the first part of a
   given MIME type.  These three signal a =user-error= if the message has no part
-  of the requested type.  They undo the part's transfer encoding but not its
-  charset, returning a unibyte string in that charset: match it with an ASCII
-  regexp, or =decode-coding-string= it first with the coding system for its
-  Content-Type charset (e.g. ='utf-8=).
+  of the requested type or has a part in a nonstandard transfer encoding, such
+  as x-uuencode.  They undo the part's transfer encoding but not its charset,
+  returning a unibyte string in that charset: match it with an ASCII regexp, or
+  =decode-coding-string= it first with the coding system for its Content-Type
+  charset (e.g. ='utf-8=).
 - =(mu4e-autotask-csv-part)= / =(mu4e-autotask-pdf-part)= :: the first CSV / PDF
   attachment part.
 - =(mu4e-autotask-save-csv-part)= / =(mu4e-autotask-save-part-file PART)= :: save
@@ -148,6 +149,10 @@ Reading the current message:
   opened file is deleted =mu4e-autotask-open-delete-delay= seconds later
   (default 1); raise it if a slow viewer needs longer to read the file.
 - =(mu4e-autotask-download-all-jpgs)= :: save all JPG attachments.
+
+The attachment helpers above signal a =user-error= for a part in a nonstandard
+transfer encoding, such as x-uuencode: =mu4e-autotask-save-part-file= for its
+=PART=, the others for any part of the message.
 
 Acting on the message:
 
@@ -180,7 +185,8 @@ Acting on the message:
   can therefore contain non-ASCII text, but it matches the HTML source, so text
   written there as character references must be matched as such.  No
   quoted-printable soft line breaks are removed from the captured URL, as the
-  decoded body has none left.  Signals a =user-error= if no HTML part exists.
+  decoded body has none left.  Signals a =user-error= if no HTML part exists or
+  the message has a part in a nonstandard transfer encoding, such as x-uuencode.
 - =(mu4e-autotask-when-body-matches MSG REGEXP ACTION &optional SKIP-MESSAGE)= ::
   call =ACTION= with =MSG= when =REGEXP= matches the headers or body of =MSG=,
   returning its value; otherwise message =SKIP-MESSAGE= (when non-nil) and return

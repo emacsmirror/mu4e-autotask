@@ -34,6 +34,7 @@
 (require 'ert)
 (require 'cl-lib)
 (require 'mm-decode)
+(require 'mm-uu)
 (require 'mailcap)
 (require 'qp)
 (require 'org-capture)
@@ -931,6 +932,30 @@ MIME-TYPE, ENCODING and CHARSET, and the same MIME type."
      :mime-type type
      :handle
      (mu4e-autotask-test--handle content type encoding charset))))
+
+(defun mu4e-autotask-test--unsupported-encoding-part
+    (&optional mime-type)
+  "Return an inline part in a transfer encoding RFC 2045 does not define.
+Its MIME type is MIME-TYPE, defaulting to application/octet-stream."
+  (mu4e-autotask-test--part "begin 644 x\n`\nend\n"
+                            (or mime-type "application/octet-stream")
+                            'x-uuencode))
+
+(defun mu4e-autotask-test--multipart-part ()
+  "Return a multipart part as mu4e 1.12 lists it.
+mu4e 1.12 lists a multipart child of a multipart/alternative with its multipart
+handle.  The handle has two children, so its third element is a child handle."
+  (list
+   :mime-type "multipart/related"
+   :handle
+   (list
+    "multipart/related"
+    (mu4e-autotask-test--handle "a")
+    (mu4e-autotask-test--handle "b"))))
+
+(defconst mu4e-autotask-test--unsupported-encoding-error
+  '(user-error "Unsupported Content-Transfer-Encoding: x-uuencode")
+  "The error for `mu4e-autotask-test--unsupported-encoding-part'.")
 
 (defun mu4e-autotask-test--browse-html (parts &rest args)
   "Call `mu4e-autotask-browse-html-url-matching' with ARGS over message PARTS.
@@ -3333,6 +3358,18 @@ SECOND-PART is the text of the second part, its header included."
         (should-error (mu4e-autotask-text-content))
         (list 'user-error error-message))))))
 
+(ert-deftest mu4e-autotask-test-msg-content-view-encoding ()
+  "Content accessors refuse a view part in a transfer encoding RFC 2045 lacks."
+  (mu4e-autotask-test--with-cleanup
+    (mu4e-autotask-test--with-mime-parts
+        (list
+         (mu4e-autotask-test--part "plain text")
+         (mu4e-autotask-test--unsupported-encoding-part))
+      (should
+       (equal
+        (should-error (mu4e-autotask-text-content))
+        mu4e-autotask-test--unsupported-encoding-error)))))
+
 (ert-deftest mu4e-autotask-test-msg-content-smime-type-parameter ()
   "Content accessors refuse an application/octet-stream part with `smime-type'."
   (mu4e-autotask-test--with-message-file-at-point
@@ -3497,6 +3534,26 @@ A line in a body or in an attached message counts too."
          "text/html"))
        "href=\"\\([^\"]+\\)\"")
       (mu4e-autotask-test--opened "https://billing.example/html")))))
+
+(ert-deftest mu4e-autotask-test-browse-html-url-matching-encoding ()
+  "Refuse a message with a part in an unsupported encoding.
+No URL is opened or reported."
+  (mu4e-autotask-test--with-cleanup
+    (mu4e-autotask-test--with-mime-parts
+        (list
+         (mu4e-autotask-test--part
+          "<a href=\"https://billing.example/html\">Pay</a>"
+          "text/html")
+         (mu4e-autotask-test--unsupported-encoding-part))
+      (mu4e-autotask-test--with-browse-report
+        (should
+         (equal
+          (should-error
+           (mu4e-autotask-browse-html-url-matching
+            "href=\"\\([^\"]+\\)\""))
+          mu4e-autotask-test--unsupported-encoding-error))
+        (should (eq mu4e-autotask-test--browsed 'unset))
+        (should-not reported)))))
 
 (ert-deftest mu4e-autotask-test-browse-html-url-matching-group ()
   "Browse the capture GROUP that is given."
@@ -4261,6 +4318,226 @@ A raw match runs ACTION without reading the parts."
                                           :attachment-like t))
     (should-not (mu4e-autotask-pdf-part))))
 
+(ert-deftest mu4e-autotask-test-view-helpers-multipart-part ()
+  "View helpers accept a listed multipart part, which has no encoding."
+  (mu4e-autotask-test--with-cleanup
+    (mu4e-autotask-test--with-mime-parts
+        (list
+         (mu4e-autotask-test--multipart-part)
+         (mu4e-autotask-test--part "<p>html</p>" "text/html")
+         '(:filename "b.pdf" :attachment-like t))
+      (should (equal (mu4e-autotask-html-content) "<p>html</p>"))
+      (should
+       (equal
+        (mu4e-autotask-pdf-part)
+        '(:filename "b.pdf" :attachment-like t))))))
+
+(ert-deftest mu4e-autotask-test-view-helpers-unlisted-part ()
+  "View helpers refuse an unlisted part in an unsupported encoding.
+mu4e's view lists only the root of a multipart/related, so the x-uuencode image
+is found only in Gnus's dissection of the message.  An inline attached message
+merges its dissection with the outer message's."
+  (mu4e-autotask-test--with-cleanup
+    (let* ((root
+            (mu4e-autotask-test--part
+             "<a href=\"https://a.example/\">a</a>"
+             "text/html"))
+           (related
+            (list
+             "multipart/related" (plist-get root :handle)
+             (plist-get
+              (mu4e-autotask-test--unsupported-encoding-part)
+              :handle)))
+           (merged
+            (list
+             (list
+              "multipart/mixed"
+              (mu4e-autotask-test--handle "text")
+              (mu4e-autotask-test--handle "msg" "message/rfc822"))
+             related)))
+      (dolist (tree (list related merged))
+        (with-temp-buffer
+          (setq-local gnus-article-mime-handles tree)
+          (mu4e-autotask-test--with-mime-parts (list root)
+            (mu4e-autotask-test--with-browse-report
+              (dolist (call
+                       (list
+                        #'mu4e-autotask-html-content
+                        (lambda ()
+                          (mu4e-autotask-browse-html-url-matching
+                           "href=\"\\([^\"]+\\)\""))
+                        (lambda ()
+                          (mu4e-autotask-for-each-attachment
+                           (lambda
+                             (&rest _)
+                             (ert-fail "FN was called"))))))
+                (should
+                 (equal
+                  (should-error (funcall call))
+                  mu4e-autotask-test--unsupported-encoding-error)))
+              (should (eq mu4e-autotask-test--browsed 'unset))
+              (should-not reported))))))))
+
+(defun mu4e-autotask-test--attachment (part target-dir)
+  "Return PART listed as the attachment attached.eml, saved to TARGET-DIR."
+  (append
+   (list
+    :target-dir target-dir
+    :filename "attached.eml"
+    :attachment-like t)
+   part))
+
+(ert-deftest mu4e-autotask-test-view-helpers-attached-message ()
+  "View helpers refuse an attached message declaring an unsupported encoding.
+Gnus dissects an attached message only to show it inline, so its lines are
+checked as a message file's are.  An attached message itself in such an encoding
+is refused without being decoded."
+  (mu4e-autotask-test--with-cleanup
+    (let ((dir (make-temp-file "mu4e-autotask-test" t))
+          (decoded nil))
+      (unwind-protect
+          ;; Gnus catches errors in the decoder, so record its call.
+          (let ((mm-uu-decode-function
+                 (lambda (&rest _) (setq decoded t))))
+            (dolist (attached
+                     (list
+                      (mu4e-autotask-test--attachment
+                       (mu4e-autotask-test--part
+                        (concat
+                         "Content-Type: application/octet-stream\n"
+                         "Content-Transfer-Encoding: x-uuencode\n\n"
+                         "begin 644 x\n`\nend\n")
+                        "message/rfc822")
+                       dir)
+                      (mu4e-autotask-test--attachment
+                       (mu4e-autotask-test--unsupported-encoding-part
+                        "message/rfc822")
+                       dir)))
+              (mu4e-autotask-test--with-mime-parts
+                  (list
+                   (mu4e-autotask-test--part "<p>html</p>"
+                                             "text/html")
+                   attached)
+                (dolist (call
+                         (list
+                          #'mu4e-autotask-html-content
+                          (lambda ()
+                            (mu4e-autotask-for-each-attachment
+                             (lambda
+                               (&rest _)
+                               (ert-fail "FN was called"))))
+                          (lambda ()
+                            (mu4e-autotask-save-part-file attached))))
+                  (should
+                   (equal
+                    (should-error (funcall call))
+                    mu4e-autotask-test--unsupported-encoding-error)))))
+            (should-not decoded)
+            (should-not
+             (directory-files
+              dir
+              nil directory-files-no-dot-files-regexp)))
+        (delete-directory dir t)))))
+
+(ert-deftest mu4e-autotask-test-view-helpers-attached-smime-message ()
+  "View helpers accept an attached message with an S/MIME part.
+Inside an attached message only transfer encodings are checked, as in the rest
+of the view."
+  (mu4e-autotask-test--with-cleanup
+    (mu4e-autotask-test--with-mime-parts
+        (list
+         (mu4e-autotask-test--part "<p>html</p>" "text/html")
+         (mu4e-autotask-test--attachment
+          (mu4e-autotask-test--part
+           (concat
+            "Content-Type: application/pkcs7-mime\n"
+            "Content-Transfer-Encoding: base64\n\n"
+            "AAAA\n")
+           "message/rfc822")
+          "/tmp"))
+      (should (equal (mu4e-autotask-html-content) "<p>html</p>")))))
+
+(defun mu4e-autotask-test--on-both-paths (encoding body fn)
+  "Call FN in the view and from the message file of the same message.
+The message has a text/plain part and a message/rfc822 attachment stored as BODY
+in transfer ENCODING, a symbol.  Its disposition keeps the view from showing it
+inline, which would add its parts to the ones checked."
+  (mu4e-autotask-test--with-cleanup
+    (mu4e-autotask-test--with-mime-parts (list
+                                          (mu4e-autotask-test--part
+                                           "plain text")
+                                          (mu4e-autotask-test--part
+                                           body
+                                           "message/rfc822" encoding))
+      (funcall fn)))
+  (mu4e-autotask-test--with-message-file-at-point
+      (mu4e-autotask-test--mixed-message
+       (format (concat
+                "Content-Type: message/rfc822\n"
+                "Content-Disposition: attachment\n"
+                "Content-Transfer-Encoding: %s\n\n%s\n")
+               encoding body))
+    (funcall fn)))
+
+(ert-deftest mu4e-autotask-test-attached-message-base64-lines ()
+  "An attached message's lines are read as stored in the view and the file.
+Its base64 encoding hides the x-uuencode it declares, so neither refuses it when
+the view does not show it inline."
+  (mu4e-autotask-test--on-both-paths
+   'base64
+   (base64-encode-string
+    (concat
+     "Content-Type: application/octet-stream\n"
+     "Content-Transfer-Encoding: x-uuencode\n\n"
+     "begin 644 x\n`\nend\n"))
+   (lambda ()
+     (should (equal (mu4e-autotask-text-content) "plain text")))))
+
+(ert-deftest
+    mu4e-autotask-test-attached-message-quoted-printable-lines
+    ()
+  "An attached message's lines are read as stored in the view and the file.
+As stored, its quoted-printable line declares an encoding RFC 2045 lacks."
+  (mu4e-autotask-test--on-both-paths
+   'quoted-printable
+   (concat
+    "Content-Type: text/plain\n"
+    "Content-Transfer-Encoding: base=364\n\n"
+    "x\n")
+   (lambda ()
+     (should
+      (equal
+       (should-error (mu4e-autotask-text-content))
+       '(user-error
+         "Unsupported Content-Transfer-Encoding: base364"))))))
+
+(ert-deftest mu4e-autotask-test-view-helpers-no-listed-part ()
+  "View helpers ignore Gnus's dissection when mu4e lists no part.
+Outside a view, that dissection is not the message's."
+  (mu4e-autotask-test--with-cleanup
+    (with-temp-buffer
+      (setq-local gnus-article-mime-handles
+                  (plist-get
+                   (mu4e-autotask-test--unsupported-encoding-part)
+                   :handle))
+      (mu4e-autotask-test--with-mime-parts nil
+        (should-not (mu4e-autotask-pdf-part))))))
+
+(ert-deftest mu4e-autotask-test-attachment-finders-encoding ()
+  "Attachment finders refuse an inline part in an unsupported encoding."
+  (mu4e-autotask-test--with-cleanup
+    (pcase-dolist (`(,finder ,filename)
+                   '((mu4e-autotask-csv-part "data.csv")
+                     (mu4e-autotask-pdf-part "b.pdf")))
+      (mu4e-autotask-test--with-mime-parts
+          (list
+           (list :filename filename :attachment-like t)
+           (mu4e-autotask-test--unsupported-encoding-part))
+        (should
+         (equal
+          (should-error (funcall finder))
+          mu4e-autotask-test--unsupported-encoding-error))))))
+
 (ert-deftest mu4e-autotask-test-save-part-file ()
   "`mu4e-autotask-save-part-file' writes the part and returns its path."
   (mu4e-autotask-test--with-cleanup
@@ -4280,6 +4557,25 @@ A raw match runs ACTION without reading the parts."
                 (insert-file-contents path)
                 (buffer-string))
               "saved content")))
+        (delete-directory dir t)))))
+
+(ert-deftest mu4e-autotask-test-save-part-file-encoding ()
+  "`mu4e-autotask-save-part-file' refuses a part in an unsupported encoding."
+  (mu4e-autotask-test--with-cleanup
+    (let ((dir (make-temp-file "mu4e-autotask-test" t)))
+      (unwind-protect
+          (progn
+            (should
+             (equal
+              (should-error
+               (mu4e-autotask-save-part-file
+                `(:target-dir
+                  ,dir
+                  :filename
+                  "x"
+                  ,@(mu4e-autotask-test--unsupported-encoding-part))))
+              mu4e-autotask-test--unsupported-encoding-error))
+            (should-not (file-exists-p (mu4e-join-paths dir "x"))))
         (delete-directory dir t)))))
 
 (ert-deftest mu4e-autotask-test-save-csv-part ()
@@ -4307,92 +4603,130 @@ A raw match runs ACTION without reading the parts."
 
 (ert-deftest mu4e-autotask-test-for-each-attachment ()
   "`mu4e-autotask-for-each-attachment' calls FN with handle and target path."
-  (should
-   (equal
-    (mu4e-autotask-test--saved-attachments
-     '((:target-dir
-        "/tmp"
-        :filename "a.txt"
-        :handle h1
-        :attachment-like t)
-       (:target-dir
-        "/tmp"
-        :filename "b.jpg"
-        :handle h2
-        :attachment-like t)))
-    `((h1 . ,(mu4e-join-paths "/tmp" "a.txt"))
-      (h2 . ,(mu4e-join-paths "/tmp" "b.jpg"))))))
+  (mu4e-autotask-test--with-cleanup
+    (let ((h1 (mu4e-autotask-test--handle "a"))
+          (h2 (mu4e-autotask-test--handle "b")))
+      (should
+       (equal
+        (mu4e-autotask-test--saved-attachments
+         `((:target-dir
+            "/tmp"
+            :filename "a.txt"
+            :handle ,h1
+            :attachment-like t)
+           (:target-dir
+            "/tmp"
+            :filename "b.jpg"
+            :handle ,h2
+            :attachment-like t)))
+        `((,h1 . ,(mu4e-join-paths "/tmp" "a.txt"))
+          (,h2 . ,(mu4e-join-paths "/tmp" "b.jpg"))))))))
 
 (ert-deftest mu4e-autotask-test-for-each-attachment-skips-body-parts
     ()
   "`mu4e-autotask-for-each-attachment' skips non-attachment body parts.
 mu4e marks inline body parts with a nil `:attachment-like' and invents a
 filename for them; FN must not be called for those."
-  (should
-   (equal
-    (mu4e-autotask-test--saved-attachments
-     '((:target-dir
-        "/tmp"
-        :filename "mime-part-01"
-        :handle body
-        :attachment-like nil)
-       (:target-dir
-        "/tmp"
-        :filename "a.txt"
-        :handle h1
-        :attachment-like t)))
-    `((h1 . ,(mu4e-join-paths "/tmp" "a.txt"))))))
+  (mu4e-autotask-test--with-cleanup
+    (let ((body (mu4e-autotask-test--handle "body"))
+          (h1 (mu4e-autotask-test--handle "a")))
+      (should
+       (equal
+        (mu4e-autotask-test--saved-attachments
+         `((:target-dir
+            "/tmp"
+            :filename "mime-part-01"
+            :handle ,body
+            :attachment-like nil)
+           (:target-dir
+            "/tmp"
+            :filename "a.txt"
+            :handle ,h1
+            :attachment-like t)))
+        `((,h1 . ,(mu4e-join-paths "/tmp" "a.txt"))))))))
+
+(ert-deftest mu4e-autotask-test-for-each-attachment-encoding ()
+  "`mu4e-autotask-for-each-attachment' refuses an unsupported encoding.
+It signals a `user-error' before calling FN for any attachment if an inline body
+part has a transfer encoding that RFC 2045 does not define."
+  (mu4e-autotask-test--with-cleanup
+    (mu4e-autotask-test--with-mime-parts
+        `((:target-dir
+           "/tmp"
+           :filename "a.txt"
+           :attachment-like t
+           :handle
+           ,(mu4e-autotask-test--handle "a"))
+          (:target-dir
+           "/tmp"
+           :filename "mime-part-02"
+           :attachment-like
+           nil
+           ,@(mu4e-autotask-test--unsupported-encoding-part)))
+      (should
+       (equal
+        (should-error
+         (mu4e-autotask-for-each-attachment
+          (lambda (&rest _) (ert-fail "FN was called"))))
+        mu4e-autotask-test--unsupported-encoding-error)))))
 
 (ert-deftest mu4e-autotask-test-open-all-attachments ()
   "`mu4e-autotask-open-all-attachments' saves, opens, deletes matching parts."
-  (let ((mu4e-autotask-test--saved nil)
-        (opened nil)
-        (deleted nil))
-    (mu4e-autotask-test--with-mime-parts '((:target-dir
-                                            "/tmp"
-                                            :filename "a.pdf"
-                                            :handle hp
-                                            :attachment-like t)
-                                           (:target-dir
-                                            "/tmp"
-                                            :filename "b.txt"
-                                            :handle ht
-                                            :attachment-like t))
-      (cl-letf (((symbol-function 'mm-save-part-to-file)
-                 #'mu4e-autotask-test--record-save)
-                ((symbol-function 'mu4e-autotask--open-file)
-                 (lambda (path) (push path opened)))
-                ((symbol-function
-                  'mu4e-autotask--delete-file-after-delay)
-                 (lambda (path _delay) (push path deleted))))
-        (mu4e-autotask-open-all-attachments ".pdf")))
-    (should
-     (equal
-      mu4e-autotask-test--saved
-      `((hp . ,(mu4e-join-paths "/tmp" "a.pdf")))))
-    (should (equal opened (list (mu4e-join-paths "/tmp" "a.pdf"))))
-    (should (equal deleted (list (mu4e-join-paths "/tmp" "a.pdf"))))))
+  (mu4e-autotask-test--with-cleanup
+    (let ((mu4e-autotask-test--saved nil)
+          (opened nil)
+          (deleted nil)
+          (hp (mu4e-autotask-test--handle "pdf"))
+          (ht (mu4e-autotask-test--handle "text")))
+      (mu4e-autotask-test--with-mime-parts `((:target-dir
+                                              "/tmp"
+                                              :filename "a.pdf"
+                                              :handle ,hp
+                                              :attachment-like t)
+                                             (:target-dir
+                                              "/tmp"
+                                              :filename "b.txt"
+                                              :handle ,ht
+                                              :attachment-like t))
+        (cl-letf (((symbol-function 'mm-save-part-to-file)
+                   #'mu4e-autotask-test--record-save)
+                  ((symbol-function 'mu4e-autotask--open-file)
+                   (lambda (path) (push path opened)))
+                  ((symbol-function
+                    'mu4e-autotask--delete-file-after-delay)
+                   (lambda (path _delay) (push path deleted))))
+          (mu4e-autotask-open-all-attachments ".pdf")))
+      (should
+       (equal
+        mu4e-autotask-test--saved
+        `((,hp . ,(mu4e-join-paths "/tmp" "a.pdf")))))
+      (should (equal opened (list (mu4e-join-paths "/tmp" "a.pdf"))))
+      (should
+       (equal deleted (list (mu4e-join-paths "/tmp" "a.pdf")))))))
 
 (ert-deftest mu4e-autotask-test-download-all-jpgs ()
   "`mu4e-autotask-download-all-jpgs' saves only the .jpg attachments."
-  (let ((mu4e-autotask-test--saved nil))
-    (mu4e-autotask-test--with-mime-parts '((:target-dir
-                                            "/tmp"
-                                            :filename "a.jpg"
-                                            :handle hj
-                                            :attachment-like t)
-                                           (:target-dir
-                                            "/tmp"
-                                            :filename "b.pdf"
-                                            :handle hp
-                                            :attachment-like t))
-      (cl-letf (((symbol-function 'mm-save-part-to-file)
-                 #'mu4e-autotask-test--record-save))
-        (mu4e-autotask-download-all-jpgs)))
-    (should
-     (equal
-      mu4e-autotask-test--saved
-      `((hj . ,(mu4e-join-paths "/tmp" "a.jpg")))))))
+  (mu4e-autotask-test--with-cleanup
+    (let ((mu4e-autotask-test--saved nil)
+          (hj (mu4e-autotask-test--handle "jpg"))
+          (hp (mu4e-autotask-test--handle "pdf")))
+      (mu4e-autotask-test--with-mime-parts `((:target-dir
+                                              "/tmp"
+                                              :filename "a.jpg"
+                                              :handle ,hj
+                                              :attachment-like t)
+                                             (:target-dir
+                                              "/tmp"
+                                              :filename "b.pdf"
+                                              :handle ,hp
+                                              :attachment-like t))
+        (cl-letf (((symbol-function 'mm-save-part-to-file)
+                   #'mu4e-autotask-test--record-save))
+          (mu4e-autotask-download-all-jpgs)))
+      (should
+       (equal
+        mu4e-autotask-test--saved
+        `((,hj . ,(mu4e-join-paths "/tmp" "a.jpg"))))))))
 
 ;;; Sending templated mail
 
