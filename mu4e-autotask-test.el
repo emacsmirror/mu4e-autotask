@@ -34,6 +34,7 @@
 (require 'ert)
 (require 'cl-lib)
 (require 'mm-decode)
+(require 'mailcap)
 (require 'qp)
 (require 'org-capture)
 (require 'mu4e-autotask)
@@ -2039,6 +2040,37 @@ is nothing to refuse.  The target function is called once."
        :type 'user-error)
       (should mu4e-autotask-test--prompted))))
 
+(ert-deftest mu4e-autotask-test-icalendar-nested-unsupported-part ()
+  "An invitation with a nested S/MIME part is refused before the prompt."
+  (mu4e-autotask-test--with-rsvp
+    (let
+        ((msg
+          (mu4e-autotask-test--raw-invite-msg
+           (concat
+            mu4e-autotask-test--message-headers
+            "Content-Type: multipart/mixed; boundary=\"BND\"\n"
+            "\n"
+            "--BND\n"
+            "Content-Type: text/calendar; method=REQUEST; charset=utf-8\n"
+            "Content-Transfer-Encoding: base64\n"
+            "\n"
+            (base64-encode-string
+             (mu4e-autotask-test--invite-ics "REQUEST"))
+            "\n--BND\n"
+            "Content-Type: application/pkcs7-mime; smime-type=signed-data\n"
+            "Content-Transfer-Encoding: base64\n"
+            "\n"
+            "AAAA\n"
+            "--BND--\n"))))
+      (should
+       (equal
+        (should-error
+         (mu4e-autotask-test--dispatch-rsvp
+          msg #'mu4e-autotask-test--choose-accept #'ignore))
+        '(user-error
+          "Unsupported Content-Type: application/pkcs7-mime")))
+      (should-not mu4e-autotask-test--prompted))))
+
 (ert-deftest mu4e-autotask-test-icalendar-org-gcal-missing-errors ()
   "Recording an event without org-gcal signals a `user-error' before sending.
 The missing package is fully predictable, so the RSVP must not go out only for
@@ -3189,6 +3221,258 @@ part for it, so the accessor reads the file."
        "\n"
        "plain\rtext\r\r\n")
     (should (equal (mu4e-autotask-text-content) "plain\ntext\n"))))
+
+(ert-deftest mu4e-autotask-test-msg-content-unsupported-encoding ()
+  "Content accessors refuse a part in a transfer encoding RFC 2045 lacks."
+  (dolist (encoding '("x-uuencode" "nil" "NIL"))
+    (mu4e-autotask-test--with-message-file-at-point
+        (concat
+         "Content-Type: text/plain; charset=us-ascii\n"
+         "Content-Transfer-Encoding: "
+         encoding
+         "\n"
+         "\n"
+         "begin 644 marker\n"
+         "/96YV/7!R;V1U8W1I;VX*\n"
+         "`\n"
+         "end\n")
+      (should
+       (equal
+        (should-error (mu4e-autotask-text-content))
+        (list
+         'user-error
+         (concat
+          "Unsupported Content-Transfer-Encoding: " encoding)))))))
+
+(ert-deftest mu4e-autotask-test-msg-content-encoding-letter-case ()
+  "Content accessors accept each RFC 2045 transfer encoding in any letter case."
+  (pcase-dolist (`(,encoding ,body)
+                 `(("7BIT" "plain text")
+                   ("8Bit" "plain text")
+                   ("Binary" "plain text")
+                   ("Quoted-Printable" "plain=20text")
+                   ("Base64" ,(base64-encode-string "plain text"))))
+    (mu4e-autotask-test--with-message-file-at-point
+        (concat
+         "Content-Type: text/plain; charset=us-ascii\n"
+         "Content-Transfer-Encoding: "
+         encoding
+         "\n"
+         "\n"
+         body)
+      (should (equal (mu4e-autotask-text-content) "plain text")))))
+
+(ert-deftest mu4e-autotask-test-msg-content-smime ()
+  "Content accessors refuse a message with an application/pkcs7-mime part."
+  (pcase-dolist (`(,content-type ,media-type)
+                 '(("application/pkcs7-mime; smime-type=signed-data"
+                    "application/pkcs7-mime")
+                   ("Application/X-PKCS7-MIME; smime-type=signed-data"
+                    "application/x-pkcs7-mime")))
+    (mu4e-autotask-test--with-message-file-at-point
+        (concat
+         "Content-Type: "
+         content-type
+         "\n"
+         "Content-Transfer-Encoding: base64\n"
+         "\n"
+         "AAAA\n")
+      (should
+       (equal
+        (should-error (mu4e-autotask-text-content))
+        (list
+         'user-error
+         (concat "Unsupported Content-Type: " media-type)))))))
+
+(defun mu4e-autotask-test--mixed-message (second-part)
+  "Return a multipart/mixed message of a text/plain part and SECOND-PART.
+SECOND-PART is the text of the second part, its header included."
+  (concat
+   "MIME-Version: 1.0\n"
+   "Content-Type: multipart/mixed; boundary=\"b\"\n"
+   "\n"
+   "--b\n"
+   "Content-Type: text/plain; charset=us-ascii\n"
+   "\n"
+   "plain text\n"
+   "--b\n"
+   second-part
+   "--b--\n"))
+
+(ert-deftest mu4e-autotask-test-msg-content-nested-unsupported-part ()
+  "Content accessors refuse a message whose nested part is unsupported."
+  (pcase-dolist
+      (`(,second-part ,error-message)
+       `((,(concat
+            "Content-Type: application/pkcs7-mime; smime-type=signed-data\n"
+            "Content-Transfer-Encoding: base64\n"
+            "\n"
+            "AAAA\n")
+          "Unsupported Content-Type: application/pkcs7-mime")
+         (,(concat
+            "Content-Type: application/octet-stream\n"
+            "Content-Transfer-Encoding: x-uuencode\n"
+            "\n"
+            "begin 644 x\n"
+            "`\n"
+            "end\n")
+          "Unsupported Content-Transfer-Encoding: x-uuencode")))
+    (mu4e-autotask-test--with-message-file-at-point
+        (mu4e-autotask-test--mixed-message second-part)
+      (should
+       (equal
+        (should-error (mu4e-autotask-text-content))
+        (list 'user-error error-message))))))
+
+(ert-deftest mu4e-autotask-test-msg-content-smime-type-parameter ()
+  "Content accessors refuse an application/octet-stream part with `smime-type'."
+  (mu4e-autotask-test--with-message-file-at-point
+      (mu4e-autotask-test--mixed-message
+       (concat
+        "Content-Type: application/octet-stream; smime-type=signed-data\n"
+        "Content-Disposition: attachment; filename=x.p7m\n"
+        "Content-Transfer-Encoding: base64\n"
+        "\n"
+        "AAAA\n"))
+    (should
+     (equal
+      (should-error (mu4e-autotask-text-content))
+      '(user-error "Unsupported S/MIME part")))))
+
+(ert-deftest mu4e-autotask-test-msg-content-p7m-attachment ()
+  "Content accessors read a message with a .p7m attachment lacking `smime-type'.
+This holds also where file names ending in .p7m are typed as S/MIME."
+  (let ((mailcap-mime-extensions
+         '((".p7m" . "application/pkcs7-mime")))
+        (mailcap-mimetypes-parsed-p t))
+    (mu4e-autotask-test--with-message-file-at-point
+        (mu4e-autotask-test--mixed-message
+         (concat
+          "Content-Type: application/octet-stream\n"
+          "Content-Disposition: attachment; filename=invoice.xml.p7m\n"
+          "Content-Transfer-Encoding: base64\n"
+          "\n"
+          "AAAA\n"))
+      (should (equal (mu4e-autotask-text-content) "plain text")))))
+
+(ert-deftest mu4e-autotask-test-msg-content-smime-clear-signed ()
+  "Content accessors read a clear-signed S/MIME message."
+  (mu4e-autotask-test--with-message-file-at-point
+      (concat
+       "MIME-Version: 1.0\n"
+       "Content-Type: multipart/signed; boundary=\"b\";\n"
+       " protocol=\"application/pkcs7-signature\"\n"
+       "\n"
+       "--b\n"
+       "Content-Type: text/plain; charset=us-ascii\n"
+       "\n"
+       "plain text\n"
+       "--b\n"
+       "Content-Type: application/pkcs7-signature; name=smime.p7s;\n"
+       " smime-type=signed-data\n"
+       "Content-Transfer-Encoding: base64\n"
+       "\n"
+       "AAAA\n"
+       "--b--\n")
+    (should (equal (mu4e-autotask-text-content) "plain text"))))
+
+(ert-deftest mu4e-autotask-test-msg-content-quoted-header ()
+  "Content accessors refuse an unsupported header line outside a part header.
+A line in a body or in an attached message counts too."
+  (pcase-dolist
+      (`(,contents ,error-message)
+       `((,(concat
+            "Content-Type: text/plain; charset=us-ascii\n"
+            "\n"
+            "Content-Transfer-Encoding: x-uuencode\n")
+          "Unsupported Content-Transfer-Encoding: x-uuencode")
+         (,(mu4e-autotask-test--mixed-message
+            (concat
+             "Content-Type: message/rfc822\n"
+             "\n"
+             "Content-Type: application/pkcs7-mime; smime-type=signed-data\n"
+             "Content-Transfer-Encoding: base64\n"
+             "\n"
+             "AAAA\n"))
+          "Unsupported Content-Type: application/pkcs7-mime")))
+    (mu4e-autotask-test--with-message-file-at-point contents
+      (should
+       (equal
+        (should-error (mu4e-autotask-text-content))
+        (list 'user-error error-message))))))
+
+(defconst mu4e-autotask-test--pgp-encrypted-message
+  (concat
+   "MIME-Version: 1.0\n"
+   "Content-Type: multipart/encrypted; boundary=\"b\";\n"
+   " protocol=\"application/pgp-encrypted\"\n"
+   "\n"
+   "--b\n"
+   "Content-Type: application/pgp-encrypted\n"
+   "\n"
+   "Version: 1\n"
+   "--b\n"
+   "Content-Type: application/octet-stream\n"
+   "\n"
+   "-----BEGIN PGP MESSAGE-----\n"
+   "-----END PGP MESSAGE-----\n"
+   "--b--\n")
+  "A PGP/MIME encrypted message.")
+
+(defconst mu4e-autotask-test--pgp-signed-message
+  (concat
+   "MIME-Version: 1.0\n"
+   "Content-Type: multipart/signed; boundary=\"b\";\n"
+   " protocol=\"application/pgp-signature\"\n"
+   "\n"
+   "--b\n"
+   "Content-Type: text/plain; charset=us-ascii\n"
+   "\n"
+   "Deployed.\n"
+   "--b\n"
+   "Content-Type: application/pgp-signature\n"
+   "\n"
+   "-----BEGIN PGP SIGNATURE-----\n"
+   "-----END PGP SIGNATURE-----\n"
+   "--b--\n")
+  "A PGP/MIME signed message whose text/plain part says Deployed.")
+
+(ert-deftest mu4e-autotask-test-msg-content-pgp-no-prompt ()
+  "Content accessors neither decrypt nor verify a PGP/MIME message file."
+  (let ((mm-decrypt-option nil)
+        (mm-verify-option nil))
+    (cl-letf (((symbol-function 'y-or-n-p)
+               #'mu4e-autotask-test--unexpected-prompt))
+      (mu4e-autotask-test--with-message-file-at-point
+          mu4e-autotask-test--pgp-encrypted-message
+        (should
+         (equal
+          (should-error (mu4e-autotask-text-content))
+          '(user-error "No text/plain part in this message"))))
+      (mu4e-autotask-test--with-message-file-at-point
+          mu4e-autotask-test--pgp-signed-message
+        (should (equal (mu4e-autotask-text-content) "Deployed."))))))
+
+(ert-deftest mu4e-autotask-test-msg-content-archive-not-unpacked ()
+  "Content accessors run no external decoder on an archive part."
+  (let ((original-executable-find (symbol-function 'executable-find)))
+    (cl-letf (((symbol-function 'executable-find)
+               (lambda (command &rest args)
+                 (if (equal command "tnef")
+                     "/usr/bin/tnef"
+                   (apply original-executable-find command args))))
+              ((symbol-function 'call-process-region)
+               (lambda (&rest _)
+                 (ert-fail "An archive decoder ran"))))
+      (mu4e-autotask-test--with-message-file-at-point
+          (mu4e-autotask-test--mixed-message
+           (concat
+            "Content-Type: application/ms-tnef\n"
+            "Content-Disposition: attachment; filename=winmail.dat\n"
+            "Content-Transfer-Encoding: base64\n"
+            "\n"
+            "AAAA\n"))
+        (should (equal (mu4e-autotask-text-content) "plain text"))))))
 
 (ert-deftest mu4e-autotask-test-browse-html-url-matching ()
   "Open the link in the HTML part rather than one in the plain-text part."

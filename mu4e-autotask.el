@@ -64,6 +64,7 @@
 (require 'gnus-art)
 (require 'org-element)
 (require 'mm-decode)
+(require 'mm-archive)
 (require 'mml)
 (require 'message)
 (require 'mu4e-contacts)
@@ -113,7 +114,10 @@ error.  Every rule must supply an :action-fn."
 When non-nil, dispatching a message that mu flagged `calendar' and that no
 rule in `mu4e-autotask-rules' matched runs the built-in invitation handler:
 prompt for accept / tentative / decline, compose the iTIP reply to the
-meeting organizer, and confirm before sending."
+meeting organizer, and confirm before sending.  An invitation whose message
+file `mu4e-autotask-msg-content' would refuse as unsupported, such as one with
+an encrypted or opaque-signed S/MIME part, is refused before the prompt without
+being decrypted."
   :type 'boolean
   :group 'mu4e-autotask)
 
@@ -293,15 +297,66 @@ A handle whose car is a string is a multipart; recurse into its children."
     (when (string= mime-type (mm-handle-media-type handle))
       handle)))
 
+(defconst mu4e-autotask--smime-types
+  '("application/pkcs7-mime" "application/x-pkcs7-mime")
+  "The MIME types of S/MIME parts that enclose their content.
+A clear-signed message's detached signature part is not one: the content it
+signs is an ordinary part.")
+
+(defconst mu4e-autotask--transfer-encodings
+  '("7bit" "8bit" "binary" "quoted-printable" "base64")
+  "The transfer encodings that RFC 2045 defines, which this package decodes.")
+
+(defun mu4e-autotask--check-transfer-encoding (encoding)
+  "Signal a `user-error' unless this package decodes transfer ENCODING.
+ENCODING is a Content-Transfer-Encoding value, a string in any letter case."
+  (unless (member
+           (downcase encoding) mu4e-autotask--transfer-encodings)
+    (user-error "Unsupported Content-Transfer-Encoding: %s"
+                encoding)))
+
+(defun mu4e-autotask--refuse-unsupported-parts ()
+  "Signal a `user-error' if the message in the current buffer is unsupported.
+This package supports neither S/MIME parts that enclose their content nor
+transfer encodings that RFC 2045 does not define.  The message is unsupported
+if any line of it, in a part header or not, declares a Content-Type in
+`mu4e-autotask--smime-types', an application/octet-stream Content-Type with an
+`smime-type' parameter, or a Content-Transfer-Encoding that RFC 2045 does not
+define.  Checking every line, including one quoted in a body or an attached
+message, needs no MIME parsing and covers every part header Gnus reads."
+  (dolist (encoding
+           (mail-fetch-field "content-transfer-encoding" nil nil t))
+    (mu4e-autotask--check-transfer-encoding
+     (mail-header-strip-cte encoding)))
+  (dolist (type (mail-fetch-field "content-type" nil nil t))
+    (let ((ctl (mail-header-parse-content-type type)))
+      (when (member (car ctl) mu4e-autotask--smime-types)
+        (user-error "Unsupported Content-Type: %s" (car ctl)))
+      ;; The parameter marks S/MIME data sent as a generic attachment.
+      (when (and (equal (car ctl) "application/octet-stream")
+                 (assq 'smime-type (cdr ctl)))
+        (user-error "Unsupported S/MIME part")))))
+
 (defun mu4e-autotask--dissect-message (msg)
   "Return the MIME handle tree of mu4e message MSG read from its file.
 Remove the file's CRs first, as mu4e's view does: Gnus finds the header/body
-separator and multipart boundaries only on LF-terminated lines."
+separator and multipart boundaries only on LF-terminated lines.  Signal a
+`user-error' if the message is unsupported, as
+`mu4e-autotask--refuse-unsupported-parts' defines.  Do not decrypt or verify
+any part, or unpack an archive part."
   (with-temp-buffer
     (set-buffer-multibyte nil)
     (insert-file-contents-literally (mu4e-message-readable-path msg))
     (article-remove-cr)
-    (mm-dissect-buffer t)))
+    (mu4e-autotask--refuse-unsupported-parts)
+    ;; Dissect only the part headers checked above: decrypting would
+    ;; dissect new ones, and decrypting or verifying may prompt.  Unpacking
+    ;; an archive would run an external decoder and add the extracted files
+    ;; as parts the check never saw.
+    (let ((mm-decrypt-option 'never)
+          (mm-verify-option 'never)
+          (mm-archive-decoders nil))
+      (mm-dissect-buffer t))))
 
 (defmacro mu4e-autotask--with-mime-handle (spec &rest body)
   "Bind a fresh MIME handle from a message file and run BODY.
@@ -344,7 +399,15 @@ Its transfer encoding is undone but its charset is not: the value is a unibyte
 string in the part's charset.  As in mu4e's view, CRs are removed from the
 message before transfer decoding: each line's trailing CRs are deleted and any
 remaining CR becomes a newline.  Signal a `user-error' if the message has no
-part of MIME-TYPE."
+part of MIME-TYPE, or if it is read from its file and that file is unsupported:
+any line of it, even in a body or an attached message, declares an S/MIME
+application/pkcs7-mime or application/x-pkcs7-mime part, an
+application/octet-stream part with an `smime-type' parameter, or a transfer
+encoding that RFC 2045 does not define.  The message is read from its file when
+`mu4e-view-mime-parts' lists no part: outside a mu4e view, as in the headers
+buffer, and in a view of a single-part message whose Content-Type is absent or
+is text/plain without a `format' parameter.  A message read from its file is
+not decrypted."
   (if (mu4e-view-mime-parts)
       (mm-get-part (mu4e-autotask--msg-part-handle mime-type))
     ;; mu4e lists no part for a single-part message whose Content-Type is

@@ -83,7 +83,9 @@ like any other automation send.  Explicit rules always take precedence over
 the built-in handler.  Set it to nil to disable invitation handling.
 
 The reply identifies you by =user-full-name=, so it must be set to a non-empty
-value; the handler signals an error otherwise.
+value; the handler signals an error otherwise.  It also signals an error before
+the prompt for an invitation with a part it cannot read, such as an encrypted
+or opaque-signed S/MIME one.
 
 To also record accepted and tentative invitations in a Google Calendar via
 [[https://github.com/kidd/org-gcal.el][org-gcal]], set =mu4e-autotask-icalendar-event-target-function= to a function

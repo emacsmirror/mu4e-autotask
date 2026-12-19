@@ -2,6 +2,13 @@ mu4e-autotask NEWS -- history of user-visible changes
 
 * Changes in mu4e-autotask 1.1.1 (unreleased)
 
+** Incompatible Changes
+
+*** Invitations with unsupported MIME parts are refused
+    Answering an invitation that has a part this package does not
+    support, such as an encrypted or opaque-signed S/MIME part, now
+    signals an error before the prompt, and no RSVP is sent.
+
 ** Bug Fixes
 
 *** An org-gcal load failure no longer blocks RSVPs without a target
