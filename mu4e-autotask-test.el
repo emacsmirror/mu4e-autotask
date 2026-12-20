@@ -4598,6 +4598,64 @@ Outside a view, that dissection is not the message's."
             (should-not (file-exists-p (mu4e-join-paths dir "x"))))
         (delete-directory dir t)))))
 
+(defun mu4e-autotask-test--external-body-part (file target-dir)
+  "Return an attachment part whose content is FILE, outside the message.
+It is a message/external-body part with local-file access, as mu4e lists it,
+saved to TARGET-DIR."
+  (let ((handle
+         (mu4e-autotask-test--handle "Content-Type: image/jpeg\n"
+                                     "message/external-body")))
+    (setcdr
+     (mm-handle-type handle)
+     `((access-type . "local-file") (name . ,file)))
+    (list
+     :target-dir target-dir
+     :filename (file-name-nondirectory file)
+     :attachment-like t
+     :handle handle)))
+
+(ert-deftest mu4e-autotask-test-attachment-helpers-external-body ()
+  "Attachment helpers refuse a part whose content is outside the message.
+The part is listed after ordinary attachments, which must not be saved either,
+so the whole message is refused before any attachment is visited."
+  (mu4e-autotask-test--with-cleanup
+    (let ((source (make-temp-file "mu4e-autotask-test" t))
+          (dir (make-temp-file "mu4e-autotask-test" t)))
+      (unwind-protect
+          (let* ((file (expand-file-name "referenced.jpg" source))
+                 (part
+                  (mu4e-autotask-test--external-body-part file dir)))
+            (write-region "jpg" nil file nil 'silent)
+            (mu4e-autotask-test--with-mime-parts
+                (list
+                 (list
+                  :target-dir dir
+                  :filename "a.jpg"
+                  :attachment-like t
+                  :handle
+                  (mu4e-autotask-test--handle "jpg"))
+                 (list :filename "data.csv" :attachment-like t)
+                 (list :filename "b.pdf" :attachment-like t)
+                 part)
+              (dolist (call
+                       (list
+                        #'mu4e-autotask-download-all-jpgs
+                        #'mu4e-autotask-csv-part
+                        #'mu4e-autotask-pdf-part
+                        (lambda ()
+                          (mu4e-autotask-save-part-file part))))
+                (should
+                 (equal
+                  (should-error (funcall call))
+                  '(user-error
+                    "Unsupported Content-Type: message/external-body")))
+                (should-not
+                 (directory-files
+                  dir
+                  nil directory-files-no-dot-files-regexp)))))
+        (delete-directory source t)
+        (delete-directory dir t)))))
+
 (ert-deftest mu4e-autotask-test-save-csv-part ()
   "`mu4e-autotask-save-csv-part' selects the .csv part, saves it, returns path."
   (mu4e-autotask-test--with-cleanup

@@ -309,16 +309,28 @@ such as the non-root parts of a multipart/related."
         (mapcar (lambda (part) (plist-get part :handle)) parts))))
     parts))
 
+(defun mu4e-autotask--check-part-content (part)
+  "Signal a `user-error' if mu4e MIME PART does not hold its own content.
+Such a part is a message/external-body one, which only refers to its content."
+  (when (equal
+         (mm-handle-media-type (plist-get part :handle))
+         "message/external-body")
+    (user-error "Unsupported Content-Type: message/external-body")))
+
 (defun mu4e-autotask--attachment-parts ()
   "Return the attachment parts of the current mu4e message.
 Filters `mu4e-autotask--view-mime-parts' to the parts mu4e marks as
 attachment-like, excluding inline body parts (those for which mu4e invents a
 filename and leaves `:attachment-like' nil).  Every returned part has a non-nil
 string `:filename', so callers may match against it with `string-suffix-p'
-without a nil guard."
-  (seq-filter
-   #'mu4e-autotask--attachment-like-p
-   (mu4e-autotask--view-mime-parts)))
+without a nil guard.  Signal a `user-error' if any of them does not hold its own
+content, as `mu4e-autotask--check-part-content' defines."
+  (let ((parts
+         (seq-filter
+          #'mu4e-autotask--attachment-like-p
+          (mu4e-autotask--view-mime-parts))))
+    (mapc #'mu4e-autotask--check-part-content parts)
+    parts))
 
 (defun mu4e-autotask-raw-message (msg)
   "Return the raw contents of mu4e message MSG as a unibyte string.
@@ -715,7 +727,8 @@ The comparison ignores case."
 Only attachment parts are considered, not inline body parts.  Signal a
 `user-error' if there is none or the message has a part in a transfer encoding
 that RFC 2045 does not define, as Gnus reads it in mu4e's view, or an attached
-message with a line declaring one."
+message with a line declaring one.  Also signal one if an attachment is a
+message/external-body part, which does not hold its own content."
   (or (seq-find
        #'mu4e-autotask--csv-part-p (mu4e-autotask--attachment-parts))
       (user-error "The expected .CSV attachment not found")))
@@ -725,16 +738,19 @@ message with a line declaring one."
 Only attachment parts are considered, not inline body parts.  Signal a
 `user-error' if the message has a part in a transfer encoding that RFC 2045
 does not define, as Gnus reads it in mu4e's view, or an attached message with a
-line declaring one."
+line declaring one.  Also signal one if an attachment is a message/external-body
+part, which does not hold its own content."
   (seq-find
    #'mu4e-autotask--pdf-part-p (mu4e-autotask--attachment-parts)))
 
 (defun mu4e-autotask-save-part-file (part)
   "Save mu4e message PART to a file and return its path.
 Signal a `user-error' if PART has a transfer encoding that RFC 2045 does not
-define, as Gnus reads it in mu4e's view, or is an attached message with a line
-declaring one."
+define, as Gnus reads it in mu4e's view, is an attached message with a line
+declaring one, or is a message/external-body part, which does not hold its own
+content."
   (mu4e-autotask--check-encodings (plist-get part :handle))
+  (mu4e-autotask--check-part-content part)
   (let ((file-path
          (mu4e-join-paths
           (plist-get part :target-dir) (plist-get part :filename))))
@@ -751,7 +767,9 @@ Signal a `user-error' as `mu4e-autotask-csv-part' does."
 Only attachment parts are visited, not inline body parts.  Signal a
 `user-error' before calling FN if the message has a part in a transfer encoding
 that RFC 2045 does not define, as Gnus reads it in mu4e's view, or an attached
-message with a line declaring one."
+message with a line declaring one.  Also signal one, before calling FN, if an
+attachment is a message/external-body part, which does not hold its own
+content."
   (dolist (part (mu4e-autotask--attachment-parts))
     (funcall fn
              (plist-get part :handle)

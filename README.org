@@ -152,7 +152,10 @@ Reading the current message:
 
 The attachment helpers above signal a =user-error= for a part in a nonstandard
 transfer encoding, such as x-uuencode: =mu4e-autotask-save-part-file= for its
-=PART=, the others for any part of the message.
+=PART=, the others for any part of the message.  They also refuse an attachment
+stored outside the message, a message/external-body part:
+=mu4e-autotask-save-part-file= as its =PART=, the others as any attachment of
+the message.
 
 Acting on the message:
 
