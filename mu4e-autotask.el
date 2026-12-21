@@ -117,7 +117,13 @@ prompt for accept / tentative / decline, compose the iTIP reply to the
 meeting organizer, and confirm before sending.  An invitation whose message
 file `mu4e-autotask-msg-content' would refuse as unsupported, such as one with
 an encrypted or opaque-signed S/MIME part, is refused before the prompt without
-being decrypted."
+being decrypted.  The handler switches to the reply's mu4e context, asking for
+one before the prompt if `mu4e-compose-context-policy' says to.  Hooks run while
+the reply is composed see `mu4e-contexts' as nil; `mu4e-context-current' still
+returns the reply's context in them.  The reply answers as the address it is
+sent From; when the invitation lists you only under other of your addresses,
+the handler asks about each whether to send it From that address rather than as
+a new attendee."
   :type 'boolean
   :group 'mu4e-autotask)
 
@@ -876,12 +882,15 @@ want the same confirm-and-send behavior."
              nil
              t))
           (message-send-and-exit))
-      ;; The body and attachments leave the compose buffer modified; declining
-      ;; the send means discarding it, so kill unconditionally rather than
-      ;; prompting a second "kill anyway?" confirmation.
-      (let ((message-kill-buffer-query nil))
-        (message-kill-buffer))
+      (mu4e-autotask--discard-draft)
       (user-error "Cancelled"))))
+
+(defun mu4e-autotask--discard-draft ()
+  "Kill the current compose buffer without asking."
+  ;; Callers have already decided the draft goes, so a modified one must not
+  ;; make `message-kill-buffer' ask "kill anyway?".
+  (let ((message-kill-buffer-query nil))
+    (message-kill-buffer)))
 
 (defun mu4e-autotask--goto-body-after-secure-tag ()
   "Move point to the start of the message body, past a <#secure> tag there.
@@ -1362,15 +1371,78 @@ the part's charset."
           (forward-line 0))))
     (current-buffer)))
 
-(defun mu4e-autotask--icalendar-build-reply (handle event status)
+(defun mu4e-autotask--icalendar-reply-from (handle)
+  "Return the From of the current draft replying to the invitation in HANDLE.
+Return it as (ADDRESS . NAME), as `mu4e-autotask--icalendar-draft-from' does.
+When the invitation lists the user only under other addresses than From, ask
+about each in turn whether to send the reply From it; set From to the first one
+agreed, with From's name, and if none is, keep From, which the reply adds as an
+attendee.  The user's addresses are From, the variable `user-mail-address' and
+mu4e's personal and alternative addresses."
+  (let* ((from (mu4e-autotask--icalendar-draft-from))
+         (address (car from))
+         (listed nil))
+    ;; A matcher that never matches visits every attendee.
+    (gnus-icalendar-event-from-handle
+     handle
+     (list
+      (lambda (attendee)
+        (when (or (member-ignore-case
+                   attendee
+                   (list address user-mail-address))
+                  (mu4e-personal-or-alternative-address-p attendee))
+          (push attendee listed))
+        nil)))
+    (setq listed (nreverse listed))
+    (if-let*
+        (((not (member-ignore-case address listed)))
+         ;; An unanchored alternative-address regexp may list another's
+         ;; address as the user's, so ask about each, and declining all
+         ;; answers as From.
+         (chosen
+          (seq-find
+           (lambda (candidate)
+             (y-or-n-p
+              (format
+               (concat
+                "The invitation lists you as %s, not %s; send the RSVP "
+                "From %s rather than as a new attendee? ")
+               candidate address candidate)))
+           listed)))
+        (progn
+          ;; As `message-use-alternative-email-as-from' rewrites From.
+          (message-replace-header
+           "From" (message-make-from (cdr from) chosen))
+          (mu4e-autotask--icalendar-draft-from))
+      from)))
+
+(defun mu4e-autotask--icalendar-build-reply (handle event status from)
   "Return the iTIP STATUS reply text to the invitation EVENT, or nil.
-HANDLE is the text/calendar MIME handle EVENT was parsed from.  Emacs 31's
-reply builder calls `string-match' on SUMMARY although it is optional, so
-when EVENT has none, supply an empty one in the decoded copy of HANDLE and
-strip it from the reply."
-  (let ((gnus-icalendar-additional-identities
-         (mu4e-personal-addresses 'no-regexp))
-        (summary-missing (null (gnus-icalendar-event:summary event))))
+HANDLE is the text/calendar MIME handle EVENT was parsed from.  FROM is the
+reply's From (ADDRESS . NAME), as `mu4e-autotask--icalendar-draft-from' returns
+it; the reply answers as that identity.  Emacs 31's reply builder calls
+`string-match' on SUMMARY although it is optional, so when EVENT has none,
+supply an empty one in the decoded copy of HANDLE and strip it from the reply."
+  (let*
+      ( ;; gnus-icalendar matches attendee addresses under
+       ;; `case-fold-search'; match them regardless of case, as
+       ;; `mu4e-autotask--icalendar-reply-from' compares them.
+       (case-fold-search t)
+       (summary-missing (null (gnus-icalendar-event:summary event)))
+       ;; Emacs 31 matches an identity against each attendee's address,
+       ;; Emacs 29 and 30 against the whole ATTENDEE line, which ends in the
+       ;; address; both take a string as a regexp, and 29 and 30 take no
+       ;; function.
+       (ids
+        (list
+         (concat "\\(?:\\`\\|:\\)" (regexp-quote (car from)) "\\'")))
+       ;; An invitation that does not list the user gets an attendee built
+       ;; from these.
+       (user-mail-address (car from))
+       (user-full-name
+        (if (string-blank-p (or (cdr from) ""))
+            user-full-name
+          (cdr from))))
     (gnus-icalendar-with-decoded-handle
      handle
      (when summary-missing
@@ -1380,9 +1452,7 @@ strip it from the reply."
        (insert "SUMMARY:\n"))
      (when-let* ((built
                   (gnus-icalendar-event-reply-from-buffer
-                   (current-buffer)
-                   status
-                   (gnus-icalendar-identities))))
+                   (current-buffer) status ids)))
        (if summary-missing
            ;; Builders render the placeholder as "SUMMARY:" (Emacs 31) or
            ;; "SUMMARY:<Status>: " (older).
@@ -1394,6 +1464,26 @@ strip it from the reply."
 ;; because mu4e before 1.14 lacks it, yet the binding must be dynamic.
 (defvar mu4e-compose-reply-include-mime-types)
 
+(defun mu4e-autotask--icalendar-draft-from ()
+  "Return the current draft's From address and name as (ADDRESS . NAME).
+NAME is nil when From has none, or when its non-ASCII mailbox defeats parsing
+the encoded header.  Signal a `user-error' when From has no address."
+  (let* ((field (message-field-value "From"))
+         (address (and field (mail-strip-quoted-names field))))
+    (unless (and address (string-search "@" address))
+      (user-error "The RSVP draft has no From address"))
+    (cons
+     address
+     ;; The parser takes the encoded form message sends, and drops non-ASCII
+     ;; characters of a decoded one; encoding a non-ASCII mailbox breaks the
+     ;; parse.
+     (when-let* ((encoded-name
+                  (ignore-errors
+                    (cdr
+                     (mail-header-parse-address
+                      (mail-encode-encoded-word-string field t))))))
+       (mail-decode-encoded-word-string encoded-name)))))
+
 ;; This intentionally parallels mu4e's own `mu4e-icalendar-reply' rather
 ;; than delegating to it: loading mu4e-icalendar installs global advice on
 ;; `gnus-icalendar-reply'; its gnus-icalendar org-capture/diary side effects
@@ -1403,35 +1493,51 @@ strip it from the reply."
 (defun mu4e-autotask--icalendar-compose-rsvp (msg handle event status)
   "Compose the iTIP STATUS reply to the invitation EVENT from MSG.
 HANDLE is the text/calendar MIME handle the reply is built from.  Leave the
-compose buffer current and return the organizer address the reply goes to."
-  (let* ((reply
-          (mu4e-autotask--icalendar-build-reply handle event status))
-         (organizer (mu4e-autotask--icalendar-organizer msg event))
-         (message-signature nil)
-         (message-cite-function #'mu4e-message-cite-nothing)
-         (mu4e-compose-reply-include-mime-types nil))
-    (unless reply
-      (user-error "Cannot build the iTIP reply for this invitation"))
-    (let ((reply-buffer
-           (mu4e-autotask--icalendar-fill-reply-buffer reply))
+compose buffer current and return the organizer address the reply goes to.
+Signal a `user-error' as `mu4e-autotask--icalendar-organizer' and
+`mu4e-autotask--icalendar-reply-from' do, or when no reply can be built; on a
+failure after composing, discard the draft."
+  (let*
+      ((organizer (mu4e-autotask--icalendar-organizer msg event))
+       (message-signature nil)
+       (message-cite-function #'mu4e-message-cite-nothing)
+       (mu4e-compose-reply-include-mime-types nil)
+       ;; The context is already picked.  Composing, mu4e would ask for one
+       ;; again or switch, setting its variables into the bindings above;
+       ;; hide the contexts as `mu4e-autotask-send-email' does.
+       (mu4e-contexts nil))
+    ;; mu4e bug: `mu4e--view-add-mime-icons' assumes every `gnus-data' text
+    ;; property holds an MM handle, but the gnus-icalendar RSVP buttons store
+    ;; (HANDLE STATUS EVENT) there, so the citation render inside the reply
+    ;; compose crashes on any text/calendar message.  The icons are cosmetic;
+    ;; skip the pass.
+    (if (fboundp 'mu4e--view-add-mime-icons)
+        (cl-letf (((symbol-function 'mu4e--view-add-mime-icons)
+                   #'ignore))
+          (mu4e-compose-reply-to organizer))
+      (mu4e-compose-reply-to organizer))
+    (let ((draft (current-buffer))
+          (reply-buffer nil)
           (hook-installed nil))
-      ;; Until the kill-buffer-hook below ties REPLY-BUFFER's lifetime to
-      ;; the draft, an error from `mu4e-compose-reply-to' or the mml calls
-      ;; would orphan it; kill it on such a non-local exit.
+      ;; Until the kill-buffer-hook below ties REPLY-BUFFER's lifetime to the
+      ;; draft, a failure would leave a draft without the reply, or orphan
+      ;; REPLY-BUFFER; discard both on such a non-local exit.
       (unwind-protect
-          (progn
-            ;; mu4e bug: `mu4e--view-add-mime-icons' assumes every
-            ;; `gnus-data' text property holds an MM handle, but the
-            ;; gnus-icalendar RSVP buttons store (HANDLE STATUS EVENT)
-            ;; there, so the citation render inside the reply compose
-            ;; crashes on any text/calendar message.  The icons are
-            ;; cosmetic; skip the pass.
-            (if (fboundp 'mu4e--view-add-mime-icons)
-                (cl-letf (((symbol-function
-                            'mu4e--view-add-mime-icons)
-                           #'ignore))
-                  (mu4e-compose-reply-to organizer))
-              (mu4e-compose-reply-to organizer))
+          (let
+              ((reply
+                ;; mu4e may send the reply From a personal address other
+                ;; than `user-mail-address', the one the invitation was sent
+                ;; to.
+                (mu4e-autotask--icalendar-build-reply
+                 handle
+                 event
+                 status
+                 (mu4e-autotask--icalendar-reply-from handle))))
+            (unless reply
+              (user-error
+               "Cannot build the iTIP reply for this invitation"))
+            (setq reply-buffer
+                  (mu4e-autotask--icalendar-fill-reply-buffer reply))
             (mu4e-autotask--goto-body-after-secure-tag)
             (mml-insert-multipart "alternative")
             (mml-insert-empty-tag 'part 'type "text/plain")
@@ -1456,8 +1562,36 @@ compose buffer current and return the organizer address the reply goes to."
             (setq hook-installed t))
         (unless hook-installed
           (when (buffer-live-p reply-buffer)
-            (kill-buffer reply-buffer)))))
+            (kill-buffer reply-buffer))
+          (when (buffer-live-p draft)
+            (with-current-buffer draft
+              (mu4e-autotask--discard-draft))))))
     organizer))
+
+(defun mu4e-autotask--icalendar-reply-context (msg)
+  "Return the mu4e context a reply to MSG would be composed in, or nil.
+Do not switch to it, but ask for it if `mu4e-compose-context-policy' says to.
+Signal a `user-error' when the variable `user-full-name' is blank in that
+context."
+  ;; Pick the context now, as mu4e would only while composing, so the name
+  ;; checked is the one the reply is sent with.
+  (let*
+      ((context
+        (mu4e-context-determine msg mu4e-compose-context-policy))
+       ;; Without FORCE, switching to the current context sets nothing.
+       (name
+        (if (and context (not (eq context (mu4e-context-current))))
+            (alist-get 'user-full-name (mu4e-context-vars context)
+                       user-full-name)
+          user-full-name)))
+    ;; An attendee gnus-icalendar adds is named by `user-full-name', which
+    ;; composing binds to the From name, falling back to this one; an empty CN
+    ;; fails Emacs 31's icalendar validation.  From is known only after
+    ;; composing, so require this name here, before the prompt.
+    (unless (and name (not (string-blank-p name)))
+      (user-error
+       "Sending a calendar RSVP requires setting `user-full-name'"))
+    context))
 
 (defun mu4e-autotask--icalendar-rsvp (msg)
   "Run the built-in RSVP flow for the calendar invitation in MSG."
@@ -1467,20 +1601,12 @@ compose buffer current and return the organizer address the reply goes to."
             handle (mu4e-personal-addresses 'no-regexp))))
       (unless (and event (gnus-icalendar-event-request-p event))
         (user-error "Not a calendar meeting request"))
-      ;; gnus-icalendar derives the reply attendee's CN from the
-      ;; `user-full-name' variable; an empty name yields an empty CN, which
-      ;; Emacs 31's stricter icalendar validation rejects when building the
-      ;; reply.  Require the name up front so the failure is an actionable
-      ;; message rather than an obscure validation error after prompting.
-      (unless (and user-full-name
-                   (not (string-blank-p user-full-name)))
-        (user-error
-         "Sending a calendar RSVP requires setting `user-full-name'"))
       ;; Capture the event fields as plain strings: HANDLE, and the EVENT
       ;; derived from it, belong to the enclosing macro, so the send success
       ;; function must not close over them.
       (let*
-          ((status (mu4e-autotask--icalendar-read-status))
+          ((context (mu4e-autotask--icalendar-reply-context msg))
+           (status (mu4e-autotask--icalendar-read-status))
            ;; SUMMARY is optional in RFC 5545.
            (title
             (or (mu4e-autotask--join-lines
@@ -1521,6 +1647,10 @@ compose buffer current and return the organizer address the reply goes to."
         ;; recorded, and one that cannot be is to be answered another way.
         (when (and refusal (funcall target-fn msg))
           (signal (car refusal) (cdr refusal)))
+        ;; Switch only now, so leaving before composing keeps the current
+        ;; context.
+        (when context
+          (mu4e-context-switch nil (mu4e-context-name context)))
         (mu4e-autotask-do-send-email
          (mu4e-autotask--icalendar-compose-rsvp
           msg handle event status)

@@ -269,12 +269,15 @@ DESCRIPTION, OMIT-ORGANIZER and CHARSET are passed on to
 (defun mu4e-autotask-test--make-draft (to)
   "Create a `message-mode' draft buffer addressed to TO and leave it current.
 Return the buffer.  Mirrors the real `mu4e-compose-reply-to', which leaves a
-new draft buffer current.
+new draft buffer current, From the user.
 The buffer is recorded in `mu4e-autotask-test--buffers' for cleanup."
   (let ((buf (generate-new-buffer " *draft*")))
     (push buf mu4e-autotask-test--buffers)
     (set-buffer buf)
     (insert
+     "From: "
+     (message-make-from)
+     "\n"
      "To: "
      to
      "\n"
@@ -325,8 +328,16 @@ Each `message-send-and-exit' stand-in's docstring says what it records.")
   (setq mu4e-autotask-test--prompted t)
   '(?q "quit"))
 
-(defun mu4e-autotask-test--confirm-send (_prompt)
-  "Stand-in for `y-or-n-p': confirm the send."
+(defconst mu4e-autotask-test--from-question
+  "The invitation lists you as "
+  "How the RSVP's question whether to send it From a listed address starts.")
+
+(defun mu4e-autotask-test--confirm-send (prompt)
+  "Stand-in for `y-or-n-p': confirm the send.
+Fail on the RSVP's question about its From address, PROMPT starting with
+`mu4e-autotask-test--from-question', which only tests answering it expect."
+  (should-not
+   (string-prefix-p mu4e-autotask-test--from-question prompt))
   t)
 
 (defun mu4e-autotask-test--refuse-send (_prompt)
@@ -578,6 +589,15 @@ NOERROR covers only org-gcal itself."
     (should (equal (length buffers) 1))
     (car buffers)))
 
+(defun mu4e-autotask-test--should-leave-no-rsvp-buffers ()
+  "Assert no RSVP draft or per-RSVP reply buffer is live.
+The drafts are the buffers in `mu4e-autotask-test--buffers', so the test must
+record no other buffer there, such as a MIME handle's."
+  (should-not (seq-some #'buffer-live-p mu4e-autotask-test--buffers))
+  (should-not
+   (seq-some
+    #'mu4e-autotask-test--rsvp-reply-buffer-p (buffer-list))))
+
 (defconst mu4e-autotask-test--recorded-event-re
   (concat
    "\\`\\* Team meeting\n"
@@ -594,15 +614,16 @@ NOERROR covers only org-gcal itself."
 The timestamp hour is left open because the fixture's UTC times render in
 the local time zone.")
 
-(defun mu4e-autotask-test--dispatch-rsvp (msg choice send)
+(defun mu4e-autotask-test--dispatch-rsvp
+    (msg choice send &optional confirm)
   "Dispatch MSG through the RSVP flow with the standard stand-ins installed.
-CHOICE stands in for `read-multiple-choice' and SEND for
-`message-send-and-exit'.  The send confirmation is auto-accepted and
-`org-gcal-post-at-point' records the entry into
-`mu4e-autotask-test--posted'."
+CHOICE stands in for `read-multiple-choice', SEND for `message-send-and-exit'
+and CONFIRM, if non-nil, for `y-or-n-p'.  Without CONFIRM the send
+confirmation is auto-accepted.  `org-gcal-post-at-point' records the entry
+into `mu4e-autotask-test--posted'."
   (cl-letf (((symbol-function 'read-multiple-choice) choice)
             ((symbol-function 'y-or-n-p)
-             #'mu4e-autotask-test--confirm-send)
+             (or confirm #'mu4e-autotask-test--confirm-send))
             ((symbol-function 'message-send-and-exit) send)
             ((symbol-function 'org-gcal-post-at-point)
              #'mu4e-autotask-test--record-post))
@@ -633,12 +654,14 @@ Installs `mu4e-autotask-test--reply-to' for `mu4e-compose-reply-to' and
 and resets the dispatch-path customizations to their defaults so the RSVP
 flow runs regardless of the ambient session: `mu4e-autotask-rules' and
 `mu4e-autotask-pre-action-hook' to nil, `mu4e-autotask-handle-icalendar'
-to t, and `mu4e-autotask-icalendar-event-target-function' to nil.  Binds the
-variable `user-full-name' non-empty, which the RSVP flow requires, and the
-org-gcal drawer and property names to their org-gcal defaults.  Installs
-`mu4e-autotask-test--require-without-org-gcal' for `require', so tests stub
-`org-gcal-post-at-point' without an installed org-gcal loading over the stub.
-On exit kills every draft buffer and any per-RSVP reply buffers, and
+to t, `mu4e-autotask-icalendar-event-target-function' to nil, and
+`mu4e-contexts' and `message-alternative-emails' to nil.  Binds the variable
+`user-mail-address' to the address the invitations list, so RSVPs are sent
+From it, the variable `user-full-name' non-empty, which the RSVP flow requires,
+and the org-gcal drawer and property names to their org-gcal defaults.
+Installs `mu4e-autotask-test--require-without-org-gcal' for `require', so tests
+stub `org-gcal-post-at-point' without an installed org-gcal loading over the
+stub.  On exit kills every draft buffer and any per-RSVP reply buffers, and
 deletes the files in `mu4e-autotask-test--files' along with any buffers
 visiting them, unsaved changes discarded."
   (declare (indent 0) (debug t))
@@ -653,6 +676,9 @@ visiting them, unsaved changes discarded."
         (mu4e-autotask-pre-action-hook nil)
         (mu4e-autotask-handle-icalendar t)
         (mu4e-autotask-icalendar-event-target-function nil)
+        (mu4e-contexts nil)
+        (message-alternative-emails nil)
+        (user-mail-address "me@example.com")
         ;; The RSVP flow requires a non-empty `user-full-name': gnus-icalendar
         ;; derives the reply attendee's CN from it.  Bind it so the flow runs
         ;; regardless of the ambient session (the CI runner leaves it empty).
@@ -4946,6 +4972,608 @@ send still sees the contexts."
            '("A" "SIG-A" "/a/sent" "/a/drafts")))
          (should
           (eq mu4e-autotask-test--send-contexts mu4e-contexts)))))))
+
+(defvar mu4e-autotask-test--reply-context nil
+  "Context name and RSVP override values a reply stand-in saw, or nil.")
+
+(defvar mu4e-autotask-test--context-prompts 0
+  "How many times a context prompt stand-in ran.")
+
+(defun mu4e-autotask-test--reply-to-in-context (to)
+  "Stand-in for `mu4e-compose-reply-to' that picks the context as mu4e does.
+mu4e switches a reply to the context `mu4e-compose-context-policy' picks before
+composing it.  Record that context's name and the values of the variables the
+RSVP overrides in `mu4e-autotask-test--reply-context', and leave current a
+draft to TO."
+  (mu4e--context-autoswitch nil mu4e-compose-context-policy)
+  (setq mu4e-autotask-test--reply-context
+        (list
+         (mu4e-context-name (mu4e-context-current))
+         message-signature
+         message-cite-function
+         mu4e-compose-reply-include-mime-types))
+  (mu4e-autotask-test--reply-to to))
+
+(defun mu4e-autotask-test--uninvited-msg ()
+  "Return a meeting request that does not list the user."
+  (mu4e-autotask-test--transformed-msg
+   "MAILTO:me@example\\.com" "MAILTO:other@example.com"))
+
+(defmacro mu4e-autotask-test--with-rsvp-contexts
+    (policy b-name &rest body)
+  "Run BODY in context A, with context B matching every message, under POLICY.
+POLICY is the `mu4e-compose-context-policy'.  The contexts set the variables
+the RSVP overrides and their own address; only B sets a name, B-NAME, and none
+when B-NAME is nil.  A prompt for a context picks B and is counted in
+`mu4e-autotask-test--context-prompts'.
+Replies are composed by `mu4e-autotask-test--reply-to-in-context'.  Run inside
+`mu4e-autotask-test--with-rsvp'."
+  (declare (indent 2) (debug (form form body)))
+  `(let* ((mu4e-contexts
+           (list
+            (make-mu4e-context
+             :name "A"
+             :vars
+             '((message-signature . "SIG-A")
+               (message-cite-function . message-cite-original)
+               (mu4e-compose-reply-include-mime-types "text/x-patch")
+               (user-mail-address . "a@example.com")))
+            (make-mu4e-context
+             :name "B"
+             :match-func #'always
+             :vars
+             (append
+              '((message-signature . "SIG-B")
+                (message-cite-function
+                 . message-cite-original-without-signature)
+                (mu4e-compose-reply-include-mime-types "text/x-diff")
+                (user-mail-address . "b@example.com"))
+              (and-let* ((name ,b-name))
+                (list (cons 'user-full-name name)))))))
+          (mu4e-compose-context-policy ,policy)
+          (mu4e--context-current (car mu4e-contexts))
+          (message-signature "SIG-A")
+          (message-cite-function #'message-cite-original)
+          (mu4e-compose-reply-include-mime-types '("text/x-patch"))
+          (user-mail-address "a@example.com")
+          (mu4e-autotask-test--reply-context nil)
+          (mu4e-autotask-test--context-prompts 0))
+     (cl-letf (((symbol-function 'mu4e-compose-reply-to)
+                #'mu4e-autotask-test--reply-to-in-context)
+               ((symbol-function 'mu4e--query-items-refresh) #'ignore)
+               ((symbol-function 'mu4e--context-ask-user)
+                (lambda (_prompt)
+                  (cl-incf mu4e-autotask-test--context-prompts)
+                  (cadr mu4e-contexts))))
+       ,@body)))
+
+(ert-deftest mu4e-autotask-test-icalendar-reply-overrides-context ()
+  "The RSVP's reply keeps its overrides though mu4e switches its context.
+mu4e sets the switched-to context's variables, which must not replace the
+RSVP's overrides, nor be lost once the RSVP is composed.  The context is asked
+for once under `always-ask', and not at all under `ask', as B matches.  The
+send still sees the contexts.  The invitation does not list the user, whom
+context B names by another address."
+  (pcase-dolist (`(,policy ,prompts) '((ask 0) (always-ask 1)))
+    (ert-info
+     ((mu4e-autotask-test--case-label "Policy %S" policy))
+     (mu4e-autotask-test--with-rsvp
+       (mu4e-autotask-test--with-rsvp-contexts policy "Name B"
+         (let ((mu4e-autotask-test--send-contexts nil))
+           (mu4e-autotask-test--dispatch-rsvp
+            (mu4e-autotask-test--uninvited-msg)
+            #'mu4e-autotask-test--choose-accept
+            #'mu4e-autotask-test--send-recording-contexts)
+           (should
+            (equal
+             mu4e-autotask-test--reply-context
+             '("B" nil mu4e-message-cite-nothing nil)))
+           (should
+            (equal (mu4e-context-name (mu4e-context-current)) "B"))
+           (should (equal message-signature "SIG-B"))
+           (should
+            (eq
+             message-cite-function
+             #'message-cite-original-without-signature))
+           (should
+            (equal
+             mu4e-compose-reply-include-mime-types '("text/x-diff")))
+           (should
+            (eq mu4e-autotask-test--send-contexts mu4e-contexts))
+           (should
+            (equal mu4e-autotask-test--context-prompts prompts))))))))
+
+(ert-deftest
+    mu4e-autotask-test-icalendar-uninvited-reply-context-identity
+    ()
+  "An RSVP to an invitation not listing the user names the reply's context.
+gnus-icalendar then adds an attendee, which must be the reply context B's
+address and name, not context A's.  Only B sets a name, so the RSVP must also
+check the name in B."
+  (mu4e-autotask-test--with-rsvp
+    (mu4e-autotask-test--with-rsvp-contexts 'ask "Name B"
+      (let ((user-full-name ""))
+        (mu4e-autotask-test--accept-recording-content
+         (mu4e-autotask-test--uninvited-msg))
+        (let ((reply (mu4e-autotask-test--unfolded-reply)))
+          (should
+           (string-match-p
+            "^ATTENDEE;.*CN=Name B[;:].*mailto:b@example\\.com$"
+            reply))
+          (should-not (string-match-p "a@example\\.com" reply)))))))
+
+(ert-deftest
+    mu4e-autotask-test-icalendar-reply-context-blank-name-refused
+    ()
+  "A reply context that sets a blank variable `user-full-name' refuses the RSVP.
+It is refused before the prompt and without switching to that context."
+  (mu4e-autotask-test--with-rsvp
+    (mu4e-autotask-test--with-rsvp-contexts 'ask ""
+      (should
+       (equal
+        (should-error
+         (mu4e-autotask-test--dispatch-rsvp
+          (mu4e-autotask-test--uninvited-msg)
+          #'mu4e-autotask-test--choose-accept
+          #'ignore))
+        (list
+         'user-error
+         (format-message
+          "Sending a calendar RSVP requires setting `user-full-name'"))))
+      (should-not mu4e-autotask-test--prompted)
+      (should
+       (equal (mu4e-context-name (mu4e-context-current)) "A")))))
+
+(ert-deftest mu4e-autotask-test-icalendar-reply-context-name-kept ()
+  "An RSVP is named by the variable `user-full-name' if its context sets none.
+The reply context sets none, or is current already, so switching to it sets
+nothing, whatever its variables say."
+  (pcase-dolist (`(,label ,b-name ,current ,attendee)
+                 '(("Context without a name"
+                    nil
+                    "A"
+                    ("Test User" . "b@example.com"))
+                   ("Current context with a blank name"
+                    ""
+                    "B"
+                    ("Test User" . "a@example.com"))))
+    (ert-info
+     (label)
+     (mu4e-autotask-test--with-rsvp
+       (mu4e-autotask-test--with-rsvp-contexts 'ask b-name
+         (let ((mu4e--context-current
+                (seq-find
+                 (lambda (context)
+                   (equal (mu4e-context-name context) current))
+                 mu4e-contexts)))
+           (mu4e-autotask-test--accept-recording-content
+            (mu4e-autotask-test--uninvited-msg))
+           (should
+            (equal
+             (mu4e-autotask-test--accepted-attendees
+              (mu4e-autotask-test--unfolded-reply))
+             (list attendee)))))))))
+
+(defmacro mu4e-autotask-test--with-rsvp-identity
+    (personal from &rest body)
+  "Run BODY with mu4e's personal addresses PERSONAL and RSVP drafts From FROM.
+Run inside `mu4e-autotask-test--with-rsvp'."
+  (declare (indent 2) (debug (form form body)))
+  (let ((personal-var (make-symbol "personal"))
+        (from-var (make-symbol "from")))
+    `(let ((,personal-var ,personal)
+           (,from-var ,from))
+       (cl-letf (((symbol-function 'mu4e-personal-addresses)
+                  (lambda (&rest _) ,personal-var))
+                 ((symbol-function 'mu4e-compose-reply-to)
+                  (lambda (to)
+                    (mu4e-autotask-test--reply-to to)
+                    (message-replace-header "From" ,from-var))))
+         ,@body))))
+
+(ert-deftest
+    mu4e-autotask-test-icalendar-uninvited-reply-from-identity
+    ()
+  "An RSVP to an invitation not listing the user names the identity it is From.
+mu4e may send a reply From the personal address the invitation was sent to,
+not the variable `user-mail-address'.  The attendee gnus-icalendar then adds
+must name the address and name the RSVP is sent From, in any form of the
+header, non-ASCII ones included, and its name, or the variable `user-full-name'
+when From has none or it cannot be read beside a non-ASCII mailbox."
+  (pcase-dolist (`(,from ,name ,address)
+                 '(("Test User <alias@example.com>"
+                    "Test User"
+                    "alias@example.com")
+                   ("alias@example.com (Test User)"
+                    "Test User"
+                    "alias@example.com")
+                   ("alias@example.com (Foo @Bar)"
+                    "Foo @Bar"
+                    "alias@example.com")
+                   ("Other Name <alias@example.com>"
+                    "Other Name"
+                    "alias@example.com")
+                   ("alias@example.com"
+                    "Test User"
+                    "alias@example.com")
+                   ("Jūratė Žukienė <alias@example.com>"
+                    "Jūratė Žukienė"
+                    "alias@example.com")
+                   ("Иван Петров <alias@example.com>"
+                    "Иван Петров"
+                    "alias@example.com")
+                   ("alias@example.com (Jūratė Žukienė)"
+                    "Jūratė Žukienė"
+                    "alias@example.com")
+                   ("Žukienė <alias@žalgiris.lt>"
+                    "Test User"
+                    "alias@žalgiris.lt")))
+    (ert-info
+     ((mu4e-autotask-test--case-label "From %s" from))
+     (mu4e-autotask-test--with-rsvp
+       (let ((user-mail-address "main@example.com"))
+         (mu4e-autotask-test--with-rsvp-identity '("me@example.com")
+             from
+           (mu4e-autotask-test--accept-recording-content
+            (mu4e-autotask-test--uninvited-msg)))
+         (let ((reply (mu4e-autotask-test--unfolded-reply)))
+           (should
+            (string-match-p
+             (concat
+              "^ATTENDEE;.*CN="
+              (regexp-quote name)
+              "[;:].*mailto:"
+              (regexp-quote address)
+              "$")
+             reply))
+           (should-not
+            (string-match-p "main@example\\.com" reply))))))))
+
+(ert-deftest mu4e-autotask-test-icalendar-unbuilt-reply-discards-draft
+    ()
+  "An RSVP whose iTIP reply cannot be built leaves no draft or reply buffer.
+It cannot be built when gnus-icalendar builds none, or when the draft has no
+From address to name the user by."
+  (pcase-dolist (`(,label ,fn ,stand-in ,error-message)
+                 `(("No reply built"
+                    gnus-icalendar-event-reply-from-buffer
+                    ,#'ignore
+                    "Cannot build the iTIP reply for this invitation")
+                   ("No From" mu4e-compose-reply-to
+                    ,(lambda (to)
+                       (mu4e-autotask-test--reply-to to)
+                       (message-remove-header "From"))
+                    "The RSVP draft has no From address")
+                   ("From without an address" mu4e-compose-reply-to
+                    ,(lambda (to)
+                       (mu4e-autotask-test--reply-to to)
+                       (message-replace-header "From" "Test User"))
+                    "The RSVP draft has no From address")))
+    (ert-info
+     (label)
+     (mu4e-autotask-test--with-rsvp
+       (cl-letf (((symbol-function fn) stand-in))
+         (should
+          (equal
+           (should-error
+            (mu4e-autotask-test--accept-recording-content
+             (mu4e-autotask-test--request-msg)))
+           (list 'user-error error-message))))
+       (mu4e-autotask-test--should-leave-no-rsvp-buffers)))))
+
+(defun mu4e-autotask-test--accepted-attendees (reply)
+  "Return the attendees the iTIP REPLY accepts for, in order.
+Each is (CN . ADDRESS), the address in lower case."
+  (let ((case-fold-search t))
+    (seq-keep
+     (lambda (line)
+       (when (string-match-p "^ATTENDEE;.*PARTSTAT=ACCEPTED" line)
+         (cons
+          (progn
+            (should (string-match ";CN=\"?\\([^\";:]*\\)" line))
+            (match-string 1 line))
+          (progn
+            (should (string-match ":mailto:\\(.*\\)$" line))
+            (downcase (match-string 1 line))))))
+     (split-string reply "\r?\n"))))
+
+(ert-deftest mu4e-autotask-test-icalendar-reply-answers-only-as-from
+    ()
+  "An RSVP accepts only for the attendee with the address it is From.
+Another attendee whose address contains the user's, or whose name is the
+user's, is not the user.  Emacs 29 and 30 cannot match an identity given as a
+function, as `message-alternative-emails' may be."
+  (pcase-dolist (`(,label ,regexp ,rep ,alternative-emails ,accepted)
+                 '(("Address ending in the user's"
+                    "MAILTO:me@example\\.com"
+                    "MAILTO:jome@example.com"
+                    nil
+                    ("Test User" . "me@example.com"))
+                   ("Address starting with the user's"
+                    "MAILTO:me@example\\.com"
+                    "MAILTO:me@example.community"
+                    nil
+                    ("Test User" . "me@example.com"))
+                   ("Listed after an address ending in the user's"
+                    "MAILTO:me@example\\.com"
+                    "MAILTO:jome@example.com
+ATTENDEE;RSVP=TRUE;PARTSTAT=NEEDS-ACTION;CN=Me:MAILTO:me@example.com"
+                    nil
+                    ("Me" . "me@example.com"))
+                   ("Attendee named as the user"
+                    "CN=Me:MAILTO:me@example\\.com"
+                    "CN=Test User:MAILTO:other@example.com"
+                    nil
+                    ("Test User" . "me@example.com"))
+                   ("Alternative addresses as a function"
+                    "MAILTO:me@example\\.com"
+                    "MAILTO:other@example.com"
+                    ignore
+                    ("Test User" . "me@example.com"))))
+    (ert-info
+     (label)
+     (mu4e-autotask-test--with-rsvp
+       (let ((message-alternative-emails alternative-emails))
+         (mu4e-autotask-test--accept-recording-content
+          (mu4e-autotask-test--transformed-msg regexp rep)))
+       (should
+        (equal
+         (mu4e-autotask-test--accepted-attendees
+          (mu4e-autotask-test--unfolded-reply))
+         (list accepted)))))))
+
+(ert-deftest
+    mu4e-autotask-test-icalendar-reply-matches-from-in-any-case
+    ()
+  "An RSVP answers as its From address listed in another letter case.
+The question whether to send From a listed address compares addresses
+regardless of case, so the match must too, whatever the default
+`case-fold-search'."
+  (mu4e-autotask-test--with-rsvp
+    (let ((case-fold-search nil))
+      (mu4e-autotask-test--accept-recording-content
+       (mu4e-autotask-test--transformed-msg
+        "MAILTO:me@example\\.com" "MAILTO:ME@Example.COM")))
+    (should
+     (equal
+      (seq-filter
+       (lambda (line) (string-prefix-p "ATTENDEE" line))
+       (split-string (mu4e-autotask-test--unfolded-reply) "\r?\n"))
+      '("ATTENDEE;RSVP=TRUE;PARTSTAT=ACCEPTED;CN=Me:MAILTO:ME@Example.COM")))))
+
+(ert-deftest mu4e-autotask-test-icalendar-unsent-rsvp-keeps-context ()
+  "An RSVP left before composing does not switch the mu4e context.
+Neither quitting at the prompt nor a refusal to record the event switches to
+the context the reply would be sent in."
+  (pcase-dolist (`(,label ,msg-fn ,choice ,target-fn ,error-message)
+                 '(("Quit at the prompt"
+                    mu4e-autotask-test--request-msg
+                    mu4e-autotask-test--choose-quit
+                    nil
+                    "RSVP cancelled")
+                   ("Recording refused"
+                    mu4e-autotask-test--recurring-msg
+                    mu4e-autotask-test--choose-accept
+                    mu4e-autotask-test--nonexistent-target
+                    "Cannot record a recurring event with org-gcal")))
+    (ert-info
+     (label)
+     (mu4e-autotask-test--with-rsvp
+       (mu4e-autotask-test--with-rsvp-contexts 'ask "Name B"
+         (let ((mu4e-autotask-icalendar-event-target-function
+                target-fn))
+           (should
+            (equal
+             (should-error
+              (mu4e-autotask-test--dispatch-rsvp
+               (funcall msg-fn) choice #'ignore))
+             (list 'user-error error-message))))
+         (should
+          (equal (mu4e-context-name (mu4e-context-current)) "A"))
+         (should (equal message-signature "SIG-A")))))))
+
+(ert-deftest
+    mu4e-autotask-test-icalendar-reply-answers-as-from-among-listed
+    ()
+  "An invitation listing two of the user's addresses is answered as From's."
+  (mu4e-autotask-test--with-rsvp
+    (mu4e-autotask-test--with-rsvp-identity '("main@example.com"
+                                              "alias@example.com")
+        "Test User <alias@example.com>"
+      (mu4e-autotask-test--accept-recording-content
+       (mu4e-autotask-test--transformed-msg
+        "MAILTO:me@example\\.com"
+        "MAILTO:main@example.com
+ATTENDEE;RSVP=TRUE;PARTSTAT=NEEDS-ACTION;CN=Alias:MAILTO:alias@example.com")))
+    (should
+     (equal
+      (mu4e-autotask-test--accepted-attendees
+       (mu4e-autotask-test--unfolded-reply))
+      '(("Alias" . "alias@example.com"))))))
+
+(ert-deftest
+    mu4e-autotask-test-icalendar-reply-from-listed-address-question
+    ()
+  "An RSVP From an address the invitation does not list asks to send From one.
+The invitation lists the user under a personal or alternative address, or the
+variable `user-mail-address' of the reply's context, other than the one mu4e
+sends the RSVP From, in any form of the From header.  The RSVP asks about each
+listed address in turn.  Agreeing sends it From that address, under the From
+name, or the variable `user-full-name' when that cannot be read.  Declining all
+answers as From, an attendee the invitation does not list: a listed address
+may be another's that an unanchored alternative-address regexp mistakes for
+the user's."
+  (pcase-dolist
+      (`(,label
+         ,answers
+         ,user-address
+         ,personal
+         ,alternative-emails
+         ,listed
+         ,from
+         ,address
+         ,sent-from
+         ,attendee)
+       `(("Personal address"
+          (t)
+          "main@example.com"
+          ("me@example.com")
+          nil
+          ("me@example.com")
+          "Main Name <main@example.com>"
+          "main@example.com"
+          "Main Name <me@example.com>"
+          ("Me" . "me@example.com"))
+         ("Alternative address"
+          (t)
+          "main@example.com"
+          ("main@example.com")
+          "\\`me@example\\.com\\'"
+          ("me@example.com")
+          "Test User <main@example.com>"
+          "main@example.com"
+          "Test User <me@example.com>"
+          ("Me" . "me@example.com"))
+         ("Context's address"
+          (t)
+          "me@example.com"
+          nil
+          "\\`alias@example\\.com\\'"
+          ("me@example.com")
+          "Test User <alias@example.com>"
+          "alias@example.com"
+          "Test User <me@example.com>"
+          ("Me" . "me@example.com"))
+         ("Non-ASCII From mailbox"
+          (t)
+          "main@example.com"
+          ("me@example.com")
+          nil
+          ("me@example.com")
+          "Žukienė <žalia@example.lt>"
+          "žalia@example.lt"
+          "Test User <me@example.com>"
+          ("Me" . "me@example.com"))
+         ("Alias declined"
+          (nil)
+          "main@example.com"
+          ("me@example.com")
+          nil
+          ("me@example.com")
+          "Test User <main@example.com>"
+          "main@example.com"
+          "Test User <main@example.com>"
+          ("Test User" . "main@example.com"))
+         ("Address containing the user's declined"
+          (nil)
+          "me@example.com"
+          ("me@example.com")
+          ,(regexp-opt '("me@example.com"))
+          ("jome@example.com")
+          "Test User <me@example.com>"
+          "me@example.com"
+          "Test User <me@example.com>"
+          ("Test User" . "me@example.com"))
+         ("Address containing the user's declined, alias agreed"
+          (nil t)
+          "main@example.com"
+          ("main@example.com")
+          ,(regexp-opt '("me@example.com"))
+          ("jome@example.com" "me@example.com")
+          "Test User <main@example.com>"
+          "main@example.com"
+          "Test User <me@example.com>"
+          ("Me" . "me@example.com"))
+         ("Address containing the user's and alias declined"
+          (nil nil)
+          "main@example.com"
+          ("main@example.com")
+          ,(regexp-opt '("me@example.com"))
+          ("jome@example.com" "me@example.com")
+          "Test User <main@example.com>"
+          "main@example.com"
+          "Test User <main@example.com>"
+          ("Test User" . "main@example.com"))))
+    (ert-info
+     (label)
+     (mu4e-autotask-test--with-rsvp
+       (let ((user-mail-address user-address)
+             (message-alternative-emails alternative-emails)
+             (asked (seq-take listed (length answers)))
+             (questions nil))
+         (mu4e-autotask-test--with-rsvp-identity personal from
+           (mu4e-autotask-test--dispatch-rsvp
+            (mu4e-autotask-test--transformed-msg
+             "MAILTO:me@example\\.com"
+             (mapconcat
+              (lambda
+                (attendee-address)
+                (concat "MAILTO:" attendee-address))
+              listed
+              "\nATTENDEE;RSVP=TRUE;PARTSTAT=NEEDS-ACTION;CN=Me:"))
+            #'mu4e-autotask-test--choose-accept
+            #'mu4e-autotask-test--send-recording-content
+            (lambda (prompt)
+              (if (string-prefix-p
+                   mu4e-autotask-test--from-question prompt)
+                  (progn
+                    (push prompt questions)
+                    (pop answers))
+                t))))
+         (should
+          (equal
+           (nreverse questions)
+           (mapcar
+            (lambda (listed-address)
+              (concat
+               mu4e-autotask-test--from-question
+               listed-address
+               ", not "
+               address
+               "; send the RSVP From "
+               listed-address
+               " rather than as a new attendee? "))
+            asked)))
+         (should
+          (string-match-p
+           (concat
+            "^From: " (regexp-quote sent-from) "$")
+           mu4e-autotask-test--sent))
+         (should
+          (equal
+           (mu4e-autotask-test--accepted-attendees
+            (mu4e-autotask-test--unfolded-reply))
+           (list attendee))))))))
+
+(ert-deftest
+    mu4e-autotask-test-icalendar-reply-answers-as-unclassified-from
+    ()
+  "An RSVP answers as its From address when listed, though not a personal one.
+A hook may send the RSVP From an address mu4e does not class as the user's,
+while the invitation also lists one it does."
+  (pcase-dolist (`(,label ,personal ,alternative-emails)
+                 '(("Other address personal"
+                    ("alias@example.com")
+                    nil)
+                   ("Other address alternative"
+                    nil
+                    "\\`alias@example\\.com\\'")))
+    (ert-info
+     (label)
+     (mu4e-autotask-test--with-rsvp
+       (let ((message-alternative-emails alternative-emails))
+         (mu4e-autotask-test--with-rsvp-identity personal
+             "Test User <main@example.com>"
+           (mu4e-autotask-test--accept-recording-content
+            (mu4e-autotask-test--transformed-msg
+             "MAILTO:me@example\\.com"
+             "MAILTO:alias@example.com
+ATTENDEE;RSVP=TRUE;PARTSTAT=NEEDS-ACTION;CN=Main:MAILTO:main@example.com"))))
+       (should
+        (equal
+         (mu4e-autotask-test--accepted-attendees
+          (mu4e-autotask-test--unfolded-reply))
+         '(("Main" . "main@example.com"))))))))
 
 (defun mu4e-autotask-test--compose-new-running-hooks (to subject)
   "Stand-in for `mu4e-compose-new' that runs `mu4e-compose-mode-hook'.

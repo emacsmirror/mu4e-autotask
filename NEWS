@@ -24,6 +24,20 @@ mu4e-autotask NEWS -- history of user-visible changes
     define, such as x-uuencode.  So does
     `mu4e-autotask-save-part-file' for such a part.
 
+*** Compose hooks of RSVPs see no `mu4e-contexts'
+    Hooks that run while an RSVP is composed, such as
+    `mu4e-compose-pre-hook' and `mu4e-compose-mode-hook', see no
+    contexts, so one that switches context signals "No contexts
+    defined".  `mu4e-context-current' is the reply's context there.  If
+    `mu4e-compose-context-policy' asks for a context, it now asks before
+    the RSVP prompt.
+
+*** RSVPs answer only as the address they are sent From
+    An RSVP to an invitation that lists you only under addresses other
+    than the one it would be sent From now asks whether to send it From
+    a listed address; declining sends it as a new attendee.  Before, it
+    went out From one address and answered for another.
+
 *** Attachments stored outside the message are refused
     Attachment helpers such as `mu4e-autotask-for-each-attachment'
     and `mu4e-autotask-csv-part' now signal an error for a message
@@ -62,6 +76,22 @@ mu4e-autotask NEWS -- history of user-visible changes
 *** RSVPs no longer carry parts copied from the invitation
     With mu4e 1.14 or later, an RSVP also carried any patch or diff
     part of the invitation, which mu4e copies into replies.
+
+*** RSVPs follow the mu4e context and address they are sent from
+    When mu4e switched an RSVP to another context, that context's
+    signature and citation settings applied to the RSVP, and were lost
+    once the RSVP was composed.  An RSVP to an invitation that did not
+    list you could name as the attendee an address other than the one
+    it was sent from, or a name other than the From name.
+
+*** RSVPs no longer answer for other attendees
+    An RSVP could accept or decline for another attendee whose address
+    contains yours, such as joann@ for ann@, or whose name is your
+    `user-full-name'.
+
+*** RSVPs work on Emacs 29 and 30 with function-valued address settings
+    On Emacs 29 and 30, an RSVP failed when `message-alternative-emails'
+    or `gnus-ignored-from-addresses' was a function.
 
 * Changes in mu4e-autotask 1.1.0 (2026-12-17)
 
