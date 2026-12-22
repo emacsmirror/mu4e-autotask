@@ -171,11 +171,12 @@ Acting on the message:
   soft line breaks and any bare CR/LF are removed; =;=-terminated decimal and
   hexadecimal HTML character references, the named references =&amp;=, =&lt;=,
   =&gt;=, =&quot;= and =&apos;=, and the uppercase =&AMP;=, =&LT;=, =&GT;= and
-  =&QUOT;= are decoded; then every tab, CR and LF, decoded ones included, is
-  removed, as a browser does.  A fold is therefore spanned only when REGEXP's
-  own URL character class admits the newline (e.g. =[^>]=).  Unlike in HTML, a
-  reference without =;= is never decoded, and one to U+0080–U+009F is never
-  remapped to a Windows-1252 character.  Matching is case-sensitive.  Messages
+  =&QUOT;= are decoded.  The helper then removes all tabs, CRs and LFs and
+  trims spaces and C0 control characters from both ends, as a browser does.  A
+  fold is therefore spanned only when REGEXP's own URL character class admits
+  the newline (e.g. =[^>]=).  Unlike in HTML, a reference without =;= is never
+  decoded, and one to U+0080–U+009F is never remapped to a Windows-1252
+  character.  Matching is case-sensitive.  Messages
   =Opening <url>= on success; on no match, or when the capture group is empty or
   becomes empty after the cleanup, it messages about the missing DESCRIPTION
   (default ="URL"=) and returns nil.

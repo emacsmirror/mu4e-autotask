@@ -7,6 +7,7 @@
 ;; Assisted-by: Claude Code:claude-opus-4-8
 ;; Assisted-by: Claude Code:claude-fable-5
 ;; Assisted-by: Claude Code:claude-opus-5-5
+;; Assisted-by: Claude Code:claude-opus-5-6
 ;; URL: https://github.com/laurynas-biveinis/mu4e-autotask
 
 ;; This file is NOT part of GNU Emacs.
@@ -830,14 +831,22 @@ file path; the recorded entry text is in `mu4e-autotask-test--posted'."
      #'mu4e-autotask-test--send-running-hooks)
     org-file))
 
+(defmacro mu4e-autotask-test--promptly (&rest body)
+  "Run BODY and assert that it took less than 4 seconds.
+On the long runs the timing tests use, the bound is far above BODY's time when
+this package handles them in linear time, and far below it when in quadratic
+time."
+  (declare (indent 0) (debug t))
+  (let ((start (make-symbol "start")))
+    `(let ((,start (float-time)))
+       ,@body
+       (should (< (- (float-time) ,start) 4.0)))))
+
 (defun mu4e-autotask-test--accept-records-promptly (msg)
   "Accept MSG as `mu4e-autotask-test--accept-records' does, within 4 seconds.
-The whole flow is timed, with org-gcal's post stubbed out.  On the long runs
-the timing tests use, the bound is far above the flow's time when this package
-handles them in linear time, and far below it when in quadratic time."
-  (let ((start (float-time)))
-    (mu4e-autotask-test--accept-records msg)
-    (should (< (- (float-time) start) 4.0))))
+The whole flow is timed, with org-gcal's post stubbed out."
+  (mu4e-autotask-test--promptly
+    (mu4e-autotask-test--accept-records msg)))
 
 (defun mu4e-autotask-test--accept-recording-content (msg)
   "Accept MSG through the RSVP flow, recording the sent draft as text.
@@ -3495,6 +3504,20 @@ admits the newline."
   (mu4e-autotask-test--should-browse-whole
    "https://x/a&#10;b&#13;c&#9;d&#xA;e\tf" "https://x/abcdef"))
 
+(ert-deftest mu4e-autotask-test-browse-url-matching-trims-padding ()
+  "Trim spaces and C0 controls from both ends after decoding references."
+  (mu4e-autotask-test--should-browse-whole
+   "\0&#1; https://x/a&#32;&#31;" "https://x/a"))
+
+(ert-deftest mu4e-autotask-test-browse-url-matching-space-run-trimmed-promptly
+    ()
+  "A URL with a long run of spaces inside is trimmed promptly.
+The interior run is kept, and trimming the end does not rescan it, which would
+take time quadratic in the run's length."
+  (let ((url (concat "https://x/a" (make-string 80000 ?\s) "b")))
+    (mu4e-autotask-test--promptly
+      (mu4e-autotask-test--should-browse-whole (concat url " ") url))))
+
 (ert-deftest mu4e-autotask-test-browse-url-matching-bare-fold-splitting-amp ()
   "A bare CR/LF that splits a reference is removed before decoding."
   (mu4e-autotask-test--with-browse-report
@@ -3537,7 +3560,7 @@ The 20-digit one is beyond `max-char', so it would otherwise signal."
 (ert-deftest mu4e-autotask-test-browse-url-matching-valid-edge-code-points ()
   "References to the valid code points next to the invalid ranges decode."
   (mu4e-autotask-test--should-browse-whole
-   "&#1;&#xD7FF;&#xE000;&#x10FFFF;" (string 1 #xD7FF #xE000 #x10FFFF)))
+   "&#xD7FF;&#1;&#xE000;&#x10FFFF;" (string #xD7FF 1 #xE000 #x10FFFF)))
 
 (ert-deftest mu4e-autotask-test-browse-url-matching-leaves-other-refs ()
   "Other names, other letter cases and references without `;' stay intact."
@@ -3630,7 +3653,7 @@ empty URL."
     (should
      (null
       (mu4e-autotask-browse-url-matching
-       "x\\(.+\\)" "x\t&#9;&#10;&#xD;" "thing")))
+       "x\\(.+\\)" "x\t&#9;&#10;&#xD; &#32;&#1;" "thing")))
     (should (eq mu4e-autotask-test--browsed 'unset))
     (should (equal reported "Could not find the thing"))))
 

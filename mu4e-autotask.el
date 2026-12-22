@@ -7,6 +7,7 @@
 ;; Assisted-by: Claude Code:claude-opus-4-8
 ;; Assisted-by: Claude Code:claude-fable-5
 ;; Assisted-by: Claude Code:claude-opus-5-5
+;; Assisted-by: Claude Code:claude-opus-5-6
 ;; Version: 1.1.1
 ;; URL: https://github.com/laurynas-biveinis/mu4e-autotask
 ;; Package-Requires: ((emacs "29.1"))
@@ -539,6 +540,25 @@ Unlike HTML, a reference without `;' is never decoded."
    t
    t))
 
+(defun mu4e-autotask--trailing-run-start (text chars)
+  "Return where the run of CHARS that ends TEXT starts.
+CHARS is a list of characters.  Return the length of TEXT if it does not end
+in one of them."
+  ;; Scan back by hand: a search anchored at the end, such as "\n+\\'", would
+  ;; retry at every character of an interior run, in time quadratic in its
+  ;; length.
+  (let ((end (length text)))
+    (while (and (> end 0) (memq (aref text (1- end)) chars))
+      (setq end (1- end)))
+    end))
+
+(defun mu4e-autotask--trim (text chars)
+  "Return TEXT without leading and trailing CHARS, or nil if nothing is left.
+CHARS is a list of characters."
+  (when-let* ((start
+               (cl-position-if-not (lambda (char) (memq char chars)) text)))
+    (substring text start (mu4e-autotask--trailing-run-start text chars))))
+
 (defun mu4e-autotask--browse-captured-url
     (regexp content description group soft-breaks)
   "Browse the URL captured by REGEXP in CONTENT, and return it.
@@ -556,7 +576,7 @@ CONTENT still in that transfer encoding."
            (raw
             (and (string-match regexp content)
                  (match-string (or group 1) content)))
-           ;; Strip quoted-printable soft breaks before `url' strips bare CR/LF,
+           ;; Strip quoted-printable soft breaks before stripping bare CR/LF,
            ;; which would otherwise orphan the soft break's `='.
            (unfolded
             (if (and raw soft-breaks)
@@ -565,13 +585,16 @@ CONTENT still in that transfer encoding."
            ;; The first CR/LF strip repairs a fold even inside a reference.  The
            ;; last strip follows decoding, as in a browser: it also removes
            ;; decoded tab, CR and LF, and a raw tab still splits a reference.
-           (url
+           (decoded
             (and unfolded
                  (replace-regexp-in-string
                   "[\t\r\n]" ""
                   (mu4e-autotask--decode-char-refs
-                   (replace-regexp-in-string "[\r\n]" "" unfolded))))))
-      (if (and url (not (string-empty-p url)))
+                   (replace-regexp-in-string "[\r\n]" "" unfolded)))))
+           (url
+            (and decoded
+                 (mu4e-autotask--trim decoded (number-sequence 0 ?\s)))))
+      (if url
           (progn
             (message "Opening %s" url)
             (browse-url url)
@@ -587,16 +610,16 @@ In the captured URL, after the match, quoted-printable soft line breaks (a
 trailing = before a newline) and any remaining bare CR/LF are removed;
 `;'-terminated decimal and hexadecimal HTML character references, the named
 references `&amp;', `&lt;', `&gt;', `&quot;' and `&apos;', and the uppercase
-`&AMP;', `&LT;', `&GT;' and `&QUOT;' are decoded; then every tab, CR and LF,
-decoded ones included, is removed, as a browser does.  REGEXP can therefore
-span the folded lines of a raw message body only when its own URL character
-class admits the newline \(e.g. `[^>]'); the cleanup then repairs the captured
-fold.  Unlike HTML, a reference without `;' is never decoded, and one to
-U+0080-U+009F is never remapped to a Windows-1252 character.  Matching is
-case-sensitive regardless of the ambient `case-fold-search'.  Message
-\"Opening <url>\" on success.  When REGEXP does not match, or its capture group
-is empty or becomes empty after the cleanup, message about the missing
-DESCRIPTION (default \"URL\") and return nil.
+`&AMP;', `&LT;', `&GT;' and `&QUOT;' are decoded.  As in a browser, all tabs,
+CRs and LFs are then removed and spaces and C0 control characters
+\(U+0000-U+001F) are trimmed from both ends.  REGEXP can span the folded lines
+of a raw message body only when its URL character class admits the newline
+\(e.g. `[^>]').  The cleanup then repairs the fold.  Unlike HTML, a reference
+without `;' is never decoded, and one to U+0080-U+009F is never remapped to a
+Windows-1252 character.  Matching is case-sensitive regardless of the ambient
+`case-fold-search'.  Message \"Opening <url>\" on success.  When REGEXP does not
+match, or its capture group is empty or becomes empty after cleanup, message
+about the missing DESCRIPTION (default \"URL\") and return nil.
 
 In unencoded or already decoded text, soft-break removal drops a literal
 `=' before a captured newline.  No other quoted-printable escapes are
@@ -910,22 +933,9 @@ run, work as `mu4e-autotask-do-send-email' describes."
 (defvar org-gcal-drawer-name)
 (defvar org-gcal-calendar-id-property)
 
-(defun mu4e-autotask--trailing-run-start (text chars)
-  "Return where the run of CHARS that ends TEXT starts.
-CHARS is a list of characters.  Return the length of TEXT if it does not end
-in one of them."
-  ;; Scan back by hand: a search anchored at the end, such as "\n+\\'", would
-  ;; retry at every character of an interior run, in time quadratic in its
-  ;; length.
-  (let ((end (length text)))
-    (while (and (> end 0) (memq (aref text (1- end)) chars))
-      (setq end (1- end)))
-    end))
-
 (defun mu4e-autotask--trim-blanks (line)
   "Return LINE without leading and trailing blanks, or nil if it is all blank."
-  (when-let* ((start (string-match-p "[^ \t]" line)))
-    (substring line start (mu4e-autotask--trailing-run-start line '(?\s ?\t)))))
+  (mu4e-autotask--trim line '(?\s ?\t)))
 
 (defun mu4e-autotask--join-lines (text)
   "Return the lines of TEXT trimmed of blanks and joined with \", \".
