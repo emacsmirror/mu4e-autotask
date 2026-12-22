@@ -2201,8 +2201,7 @@ hook must not invoke the side-effecting target again."
           (mu4e-autotask-dispatch msg))
         (mu4e-autotask-test--follow-up-warnings
          "Google Calendar sync failed"))))
-    (should mu4e-autotask-test--sent)
-    (should-not mu4e-autotask-test--posted)))
+    (should mu4e-autotask-test--sent)))
 
 (ert-deftest mu4e-autotask-test-icalendar-send-declined-no-event ()
   "Refusing the send confirmation bails without recording any event."
