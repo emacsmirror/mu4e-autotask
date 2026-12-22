@@ -524,13 +524,25 @@ TARGET, naming the part at fault."
 (defconst mu4e-autotask-test--text-mode-cookie "-*- mode: text -*-\n"
   "File text that opens in Text mode, whatever the file name.")
 
+(defun mu4e-autotask-test--unexpected-warning (&rest args)
+  "Fail if `display-warning' is called with ARGS during a send."
+  (ert-fail (list "Warning displayed before send cleanup" args)))
+
+(defmacro mu4e-autotask-test--queued-warnings (&rest body)
+  "Return the warnings BODY queued and fail on any immediate warning."
+  (declare (indent 0) (debug t))
+  `(let ((delayed-warnings-list nil))
+     (cl-letf (((symbol-function 'display-warning)
+                #'mu4e-autotask-test--unexpected-warning))
+       ,@body)
+     delayed-warnings-list))
+
 (defun mu4e-autotask-test--follow-up-warnings (failure)
-  "Return the warnings shown when the follow-up action fails with FAILURE.
-They are in the form `mu4e-autotask-test--accept-warnings' returns."
+  "Return the expected `delayed-warnings-list' for follow-up FAILURE."
   `((mu4e-autotask
      ,(concat
        "Message sent, but the follow-up action failed: " failure)
-     :error)))
+     :error nil)))
 
 (defun mu4e-autotask-test--non-org-refusal (org-file)
   "Return the message refusing to record into non-Org ORG-FILE."
@@ -801,17 +813,12 @@ SUBJECT is its Subject, Meeting if nil."
     on-disk)))
 
 (defun mu4e-autotask-test--accept-warnings (msg)
-  "Accept MSG through the RSVP flow; return the warnings it displayed.
-Each is a list (TYPE MESSAGE LEVEL), the latest first."
-  (let ((warnings nil))
-    (cl-letf (((symbol-function 'display-warning)
-               (lambda (type message &optional level &rest _)
-                 (push (list type message level) warnings))))
-      (mu4e-autotask-test--dispatch-rsvp
-       msg
-       #'mu4e-autotask-test--choose-accept
-       #'mu4e-autotask-test--send-running-hooks))
-    warnings))
+  "Accept MSG through the RSVP flow and return the warnings it queued."
+  (mu4e-autotask-test--queued-warnings
+    (mu4e-autotask-test--dispatch-rsvp
+     msg
+     #'mu4e-autotask-test--choose-accept
+     #'mu4e-autotask-test--send-running-hooks)))
 
 (defmacro mu4e-autotask-test--with-target-file (spec &rest body)
   "Run BODY in `mu4e-autotask-test--with-rsvp' with an event target file.
@@ -908,19 +915,12 @@ SEND-FN stands in for `message-send-and-exit'; SUCCESS-FN is passed on."
   (mu4e-autotask-test--with-confirmed-send send-fn
     (mu4e-autotask-do-send-email "to@x" success-fn)))
 
-(defun mu4e-autotask-test--send-capturing-warning (success-fn)
-  "Send via `mu4e-autotask-do-send-email' with SUCCESS-FN, capturing a warning.
-The send confirmation is accepted and the sent hooks run SUCCESS-FN; return the
-single (TYPE MESSAGE LEVEL) list `display-warning' received."
-  (let ((warnings nil))
-    (cl-letf (((symbol-function 'display-warning)
-               (lambda (type message &optional level &rest _)
-                 (push (list type message level) warnings))))
-      (with-temp-buffer
-        (mu4e-autotask-test--send-confirmed
-         #'mu4e-autotask-test--run-sent-hooks success-fn)))
-    (should (equal (length warnings) 1))
-    (car warnings)))
+(defun mu4e-autotask-test--send-warnings (success-fn)
+  "Confirm a send with SUCCESS-FN and return the warnings it queued."
+  (mu4e-autotask-test--queued-warnings
+    (with-temp-buffer
+      (mu4e-autotask-test--send-confirmed
+       #'mu4e-autotask-test--run-sent-hooks success-fn))))
 
 (defmacro mu4e-autotask-test--with-browse-report (&rest body)
   "Run BODY with `browse-url' and `message' stubbed for URL-matching tests.
@@ -2184,34 +2184,25 @@ hook must not invoke the side-effecting target again."
 (ert-deftest
     mu4e-autotask-test-icalendar-org-gcal-post-error-becomes-warning
     ()
-  "A failure in `org-gcal-post-at-point' after the send becomes a warning.
-The RSVP is already sent when recording runs, so a recording failure must
-present as a warning rather than a failed send."
-  (mu4e-autotask-test--with-rsvp
-    (let ((msg (mu4e-autotask-test--request-msg))
-          (mu4e-autotask-icalendar-event-target-function
-           (mu4e-autotask-test--target-for
-            (mu4e-autotask-test--temp-file ".org")))
-          (warnings nil))
-      (cl-letf (((symbol-function 'read-multiple-choice)
-                 #'mu4e-autotask-test--choose-accept)
-                ((symbol-function 'y-or-n-p)
-                 #'mu4e-autotask-test--confirm-send)
-                ((symbol-function 'message-send-and-exit)
-                 #'mu4e-autotask-test--send-running-hooks)
-                ((symbol-function 'org-gcal-post-at-point)
-                 (lambda (&rest _)
-                   (error "Google Calendar sync failed")))
-                ((symbol-function 'display-warning)
-                 (lambda (type message &optional level &rest _)
-                   (push (list type message level) warnings))))
-        (mu4e-autotask-dispatch msg))
-      (should mu4e-autotask-test--sent)
-      (should-not mu4e-autotask-test--posted)
-      (should (equal (length warnings) 1))
-      (should (eq (nth 0 (car warnings)) 'mu4e-autotask))
-      (should (string-match-p "follow-up" (nth 1 (car warnings))))
-      (should (eq (nth 2 (car warnings)) :error)))))
+  "Queue a warning if `org-gcal-post-at-point' fails after the RSVP."
+  (mu4e-autotask-test--with-target-file (msg org-file "")
+    (cl-letf (((symbol-function 'read-multiple-choice)
+               #'mu4e-autotask-test--choose-accept)
+              ((symbol-function 'y-or-n-p)
+               #'mu4e-autotask-test--confirm-send)
+              ((symbol-function 'message-send-and-exit)
+               #'mu4e-autotask-test--send-running-hooks)
+              ((symbol-function 'org-gcal-post-at-point)
+               (lambda (&rest _)
+                 (error "Google Calendar sync failed"))))
+      (should
+       (equal
+        (mu4e-autotask-test--queued-warnings
+          (mu4e-autotask-dispatch msg))
+        (mu4e-autotask-test--follow-up-warnings
+         "Google Calendar sync failed"))))
+    (should mu4e-autotask-test--sent)
+    (should-not mu4e-autotask-test--posted)))
 
 (ert-deftest mu4e-autotask-test-icalendar-send-declined-no-event ()
   "Refusing the send confirmation bails without recording any event."
@@ -2928,10 +2919,13 @@ warning, with nothing appended or posted."
       (let* ((base (find-buffer-visiting org-file))
              (before (mu4e-autotask-test--whole-text base))
              (warnings (mu4e-autotask-test--accept-warnings msg)))
-        (should (equal (length warnings) 1))
-        (should (eq (nth 0 (car warnings)) 'mu4e-autotask))
-        (should (string-match-p "org-capture" (nth 1 (car warnings))))
-        (should (eq (nth 2 (car warnings)) :error))
+        (should
+         (equal
+          warnings
+          (mu4e-autotask-test--follow-up-warnings
+           (concat
+            org-file
+            " has an org-capture in progress; not recording the event"))))
         (should-not mu4e-autotask-test--posted)
         (should
          (equal (mu4e-autotask-test--whole-text base) before))))))
@@ -5726,16 +5720,12 @@ and then want the same confirm-and-send behavior."
 (ert-deftest
     mu4e-autotask-test-do-send-email-success-fn-error-contained
     ()
-  "An error in SUCCESS-FN becomes a warning, not a failed send.
-The message is already sent when SUCCESS-FN runs from `message-sent-hook',
-but the send machinery's cleanup is not; an escaping error would leave the
-sent message in a re-sendable compose buffer."
-  (let ((warning
-         (mu4e-autotask-test--send-capturing-warning
-          #'mu4e-autotask-test--failing-success-fn)))
-    (should (eq (nth 0 warning) 'mu4e-autotask))
-    (should (string-match-p "Recording failed" (nth 1 warning)))
-    (should (eq (nth 2 warning) :error))))
+  "Defer a SUCCESS-FN error until mu4e has restored the window layout."
+  (should
+   (equal
+    (mu4e-autotask-test--send-warnings
+     #'mu4e-autotask-test--failing-success-fn)
+    (mu4e-autotask-test--follow-up-warnings "Recording failed"))))
 
 (ert-deftest
     mu4e-autotask-test-do-send-email-success-fn-quit-contained
@@ -5744,12 +5734,11 @@ sent message in a re-sendable compose buffer."
 `quit' is not an `error' subtype, so without an explicit handler an interrupt
 during the follow-up action would escape `message-sent-hook' and leave the
 sent message in a re-sendable compose buffer."
-  (let ((warning
-         (mu4e-autotask-test--send-capturing-warning
-          #'mu4e-autotask-test--quitting-success-fn)))
-    (should (eq (nth 0 warning) 'mu4e-autotask))
-    (should (string-match-p "Quit" (nth 1 warning)))
-    (should (eq (nth 2 warning) :error))))
+  (should
+   (equal
+    (mu4e-autotask-test--send-warnings
+     #'mu4e-autotask-test--quitting-success-fn)
+    (mu4e-autotask-test--follow-up-warnings "Quit"))))
 
 (defun mu4e-autotask-test--fail-send ()
   "Stand-in for `message-send-and-exit' whose send fails."
@@ -5791,19 +5780,19 @@ resend from it runs the hook again."
   "SUCCESS-FN that signals still runs only once.
 A resend must not repeat a follow-up that failed partway, such as an event
 appended but not posted."
-  (let ((calls 0)
-        (warnings 0))
-    (cl-letf (((symbol-function 'display-warning)
-               (lambda (&rest _) (cl-incf warnings))))
-      (with-temp-buffer
-        (mu4e-autotask-test--send-confirmed
-         #'mu4e-autotask-test--run-sent-hooks
-         (lambda ()
-           (cl-incf calls)
-           (mu4e-autotask-test--failing-success-fn)))
-        (mu4e-autotask-test--run-sent-hooks)))
-    (should (= calls 1))
-    (should (= warnings 1))))
+  (let ((calls 0))
+    (should
+     (equal
+      (mu4e-autotask-test--queued-warnings
+        (with-temp-buffer
+          (mu4e-autotask-test--send-confirmed
+           #'mu4e-autotask-test--run-sent-hooks
+           (lambda ()
+             (cl-incf calls)
+             (mu4e-autotask-test--failing-success-fn)))
+          (mu4e-autotask-test--run-sent-hooks)))
+      (mu4e-autotask-test--follow-up-warnings "Recording failed")))
+    (should (= calls 1))))
 
 ;;; Meta tests
 

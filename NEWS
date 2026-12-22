@@ -93,6 +93,11 @@ mu4e-autotask NEWS -- history of user-visible changes
     On Emacs 29 and 30, an RSVP failed when `message-alternative-emails'
     or `gnus-ignored-from-addresses' was a function.
 
+*** Warnings about failed follow-up actions stay visible
+    If recording an event after an RSVP or running a mail success
+    function fails, Emacs now shows *Warnings* after mu4e restores
+    the window layout.  Previously the restore hid the warning.
+
 * Changes in mu4e-autotask 1.1.0 (2026-12-17)
 
 ** Incompatible Changes

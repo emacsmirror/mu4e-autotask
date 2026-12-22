@@ -3,6 +3,7 @@
                      (sentence-end-double-space . t)
                      (elisp-lint-indent-specs . ((mu4e-autotask-test--with-cleanup . 0)
                                                  (mu4e-autotask-test--with-rsvp . 0)
+                                                 (mu4e-autotask-test--queued-warnings . 0)
                                                  (mu4e-autotask-test--with-browse-report . 0)
                                                  (mu4e-autotask-test--without-org-gcal . 0)
                                                  (mu4e-autotask-test--with-mime-parts . 1)

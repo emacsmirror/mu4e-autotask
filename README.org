@@ -370,3 +370,7 @@ after the call has exited non-locally: a failed send leaves the draft open,
 and sending it again from there calls the function then.  So the success
 function must not depend on the caller's dynamic extent, such as its dynamic
 variable bindings or cleanup; lexical variables it closes over stay valid.
+
+If the success function signals an error or you quit it, the message has
+already been sent.  Emacs shows the failure in =*Warnings*= after mu4e
+restores the window layout.

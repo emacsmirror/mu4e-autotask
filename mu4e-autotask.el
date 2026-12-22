@@ -841,10 +841,10 @@ Signal a `user-error' as `mu4e-autotask-for-each-attachment' does."
   "Ask to send the message in the current compose buffer, to TO.
 The \"To:\" field of the email must already be filled out; TO is used only for
 the confirmation prompt.  Call SUCCESS-FN only after the message is sent; on a
-declined send, discard the compose buffer and signal a `user-error'.  An error
-or quit SUCCESS-FN signals is downgraded to a warning: the message is already
-sent at that point, so the failure of a follow-up action must not present as a
-failed send.  SUCCESS-FN runs at most once.  It can run after this function
+declined send, discard the compose buffer and signal a `user-error'.  If
+SUCCESS-FN signals an error or quit, queue a warning for display after mu4e
+restores the window layout.  The message has already been sent.
+SUCCESS-FN runs at most once.  It can run after this function
 has exited non-locally, when the message is resent from the compose buffer
 after a failed send, so it must not depend on the caller's dynamic extent.
 
@@ -873,7 +873,7 @@ want the same confirm-and-send behavior."
                  (condition-case err
                      (funcall success-fn)
                    ((error quit)
-                    (display-warning
+                    (delay-warning
                      'mu4e-autotask
                      (format
                       "Message sent, but the follow-up action failed: %s"
