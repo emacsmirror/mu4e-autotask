@@ -57,8 +57,7 @@
          (when (buffer-live-p buf)
            (kill-buffer buf))))))
 
-(defun mu4e-autotask-test--handle
-    (content &optional mime-type encoding charset)
+(defun mu4e-autotask-test--handle (content &optional mime-type encoding charset)
   "Return a MIME handle whose body, as transferred, is CONTENT.
 CONTENT must be ASCII or a unibyte string, as `mm-get-part' reads the body as
 bytes: `encode-coding-string' non-ASCII text first.
@@ -78,8 +77,7 @@ The backing buffer is recorded in `mu4e-autotask-test--buffers' for cleanup."
     (mm-make-handle
      buf
      (cons
-      (or mime-type "text/plain")
-      (and charset (list (cons 'charset charset))))
+      (or mime-type "text/plain") (and charset (list (cons 'charset charset))))
      encoding)))
 
 (defvar mu4e-autotask-test--called nil
@@ -184,10 +182,7 @@ Delete the file when BODY exits."
              (let ((contents ,(nth 1 spec))
                    (coding-system-for-write 'no-conversion))
                (cl-assert
-                (stringp contents)
-                nil
-                "CONTENTS is not a string: %S"
-                contents)
+                (stringp contents) nil "CONTENTS is not a string: %S" contents)
                (write-region contents nil ,var nil 'silent))
              ,@body)
          (delete-file ,var)))))
@@ -200,8 +195,7 @@ Delete the file when BODY exits."
    "MIME-Version: 1.0\n")
   "The leading headers shared by the fixture invitation messages.")
 
-(defun mu4e-autotask-test--invite-headers
-    (method &optional charset encoding)
+(defun mu4e-autotask-test--invite-headers (method &optional charset encoding)
   "Return the headers of a single-part invitation message with METHOD.
 Its text/calendar part declares CHARSET, utf-8 if nil, and the
 Content-Transfer-Encoding ENCODING, a symbol, if non-nil."
@@ -226,9 +220,7 @@ ORGANIZER property.  Return the message file path, registered for cleanup."
     (with-temp-file file
       (insert
        (mu4e-autotask-test--invite-headers method charset)
-       (mu4e-autotask-test--invite-ics method
-                                       description
-                                       omit-organizer)))
+       (mu4e-autotask-test--invite-ics method description omit-organizer)))
     file))
 
 (defun mu4e-autotask-test--write-transformed-request (regexp rep)
@@ -258,9 +250,8 @@ SUBJECT is its Subject, Meeting if nil."
 DESCRIPTION, OMIT-ORGANIZER and CHARSET are passed on to
 `mu4e-autotask-test--write-invite'."
   (mu4e-autotask-test--invite-msg
-   (mu4e-autotask-test--write-invite
-    "REQUEST"
-    description omit-organizer charset)))
+   (mu4e-autotask-test--write-invite "REQUEST"
+                                     description omit-organizer charset)))
 
 (defun mu4e-autotask-test--personal-addresses (&rest _)
   "Return the test identity, standing in for `mu4e-personal-addresses'."
@@ -328,16 +319,14 @@ Each `message-send-and-exit' stand-in's docstring says what it records.")
   (setq mu4e-autotask-test--prompted t)
   '(?q "quit"))
 
-(defconst mu4e-autotask-test--from-question
-  "The invitation lists you as "
+(defconst mu4e-autotask-test--from-question "The invitation lists you as "
   "How the RSVP's question whether to send it From a listed address starts.")
 
 (defun mu4e-autotask-test--confirm-send (prompt)
   "Stand-in for `y-or-n-p': confirm the send.
 Fail on the RSVP's question about its From address, PROMPT starting with
 `mu4e-autotask-test--from-question', which only tests answering it expect."
-  (should-not
-   (string-prefix-p mu4e-autotask-test--from-question prompt))
+  (should-not (string-prefix-p mu4e-autotask-test--from-question prompt))
   t)
 
 (defun mu4e-autotask-test--refuse-send (_prompt)
@@ -399,8 +388,7 @@ multipart."
         (list (mu4e-autotask-test--mml-part-summary element))
       (mapcar
        #'mu4e-autotask-test--mml-part-summary
-       (seq-filter
-        #'mu4e-autotask-test--mml-child-p (cdr element))))))
+       (seq-filter #'mu4e-autotask-test--mml-child-p (cdr element))))))
 
 (defun mu4e-autotask-test--should-secure-all (parsed mode)
   "Assert that the MML parse PARSED is a single element secured by MODE.
@@ -408,9 +396,7 @@ MODE is `sign' or `encrypt'.  That element is what mml makes of mu4e's
 <#secure> tag when every part follows it."
   (should (= (length parsed) 1))
   (should
-   (equal
-    (cdr (assq mode (cdar parsed)))
-    mu4e-autotask-test--secure-method)))
+   (equal (cdr (assq mode (cdar parsed))) mu4e-autotask-test--secure-method)))
 
 (defun mu4e-autotask-test--case-label (format-string &rest args)
   "Return FORMAT-STRING formatted with ARGS, for an `ert-info' label.
@@ -501,24 +487,14 @@ TARGET, naming the part at fault."
        ("Directory name of a file"
         (,(file-name-as-directory file) . "cal@example.com")
         name)
-       ("Line break in calendar ID"
-        (,file . "cal@example.com\n:END:")
-        id)
-       ("Carriage return in calendar ID"
-        (,file . "cal@example.com\r")
-        id)
+       ("Line break in calendar ID" (,file . "cal@example.com\n:END:") id)
+       ("Carriage return in calendar ID" (,file . "cal@example.com\r") id)
        ("Empty calendar ID" (,file . "") id)
        ("Blank in calendar ID" (,file . "cal @example.com") id)
        ("Tab in calendar ID" (,file . "cal\t@example.com") id)
-       ("Leading blank in calendar ID"
-        (,file . " cal@example.com")
-        id)
-       ("Trailing tab in calendar ID"
-        (,file . "cal@example.com\t")
-        id)
-       ("No-break space in calendar ID"
-        (,file . "cal\u00a0@example.com")
-        id)
+       ("Leading blank in calendar ID" (,file . " cal@example.com") id)
+       ("Trailing tab in calendar ID" (,file . "cal@example.com\t") id)
+       ("No-break space in calendar ID" (,file . "cal\u00a0@example.com") id)
        ("NUL in calendar ID" (,file . "cal\0@example.com") id)))))
 
 (defconst mu4e-autotask-test--text-mode-cookie "-*- mode: text -*-\n"
@@ -540,8 +516,7 @@ TARGET, naming the part at fault."
 (defun mu4e-autotask-test--follow-up-warnings (failure)
   "Return the expected `delayed-warnings-list' for follow-up FAILURE."
   `((mu4e-autotask
-     ,(concat
-       "Message sent, but the follow-up action failed: " failure)
+     ,(concat "Message sent, but the follow-up action failed: " failure)
      :error nil)))
 
 (defun mu4e-autotask-test--non-org-refusal (org-file)
@@ -553,8 +528,7 @@ TARGET, naming the part at fault."
 An empty file name expands to `default-directory'; binding it to this keeps
 the refusal of that name from depending on the directory."
   (file-name-as-directory
-   (make-temp-name
-    (expand-file-name "missing-" temporary-file-directory))))
+   (make-temp-name (expand-file-name "missing-" temporary-file-directory))))
 
 (defun mu4e-autotask-test--mm-buffer-p (buffer)
   "Return non-nil if BUFFER is an mm-decode part content buffer."
@@ -583,8 +557,7 @@ NOERROR covers only org-gcal itself."
   (cond
    ((not (eq feature 'org-gcal))
     (funcall real-require feature filename noerror))
-   ((and noerror
-         (equal mu4e-autotask-test--missing-library "org-gcal"))
+   ((and noerror (equal mu4e-autotask-test--missing-library "org-gcal"))
     nil)
    (t
     (signal 'file-missing
@@ -607,8 +580,7 @@ The drafts are the buffers in `mu4e-autotask-test--buffers', so the test must
 record no other buffer there, such as a MIME handle's."
   (should-not (seq-some #'buffer-live-p mu4e-autotask-test--buffers))
   (should-not
-   (seq-some
-    #'mu4e-autotask-test--rsvp-reply-buffer-p (buffer-list))))
+   (seq-some #'mu4e-autotask-test--rsvp-reply-buffer-p (buffer-list))))
 
 (defconst mu4e-autotask-test--recorded-event-re
   (concat
@@ -626,8 +598,7 @@ record no other buffer there, such as a MIME handle's."
 The timestamp hour is left open because the fixture's UTC times render in
 the local time zone.")
 
-(defun mu4e-autotask-test--dispatch-rsvp
-    (msg choice send &optional confirm)
+(defun mu4e-autotask-test--dispatch-rsvp (msg choice send &optional confirm)
   "Dispatch MSG through the RSVP flow with the standard stand-ins installed.
 CHOICE stands in for `read-multiple-choice', SEND for `message-send-and-exit'
 and CONFIRM, if non-nil, for `y-or-n-p'.  Without CONFIRM the send
@@ -677,26 +648,25 @@ stub.  On exit kills every draft buffer and any per-RSVP reply buffers, and
 deletes the files in `mu4e-autotask-test--files' along with any buffers
 visiting them, unsaved changes discarded."
   (declare (indent 0) (debug t))
-  `(let
-       ((mu4e-autotask-test--draft-to nil)
-        (mu4e-autotask-test--files nil)
-        (mu4e-autotask-test--prompted nil)
-        (mu4e-autotask-test--sent nil)
-        (mu4e-autotask-test--posted nil)
-        (mu4e-autotask-test--target-calls 0)
-        (mu4e-autotask-rules nil)
-        (mu4e-autotask-pre-action-hook nil)
-        (mu4e-autotask-handle-icalendar t)
-        (mu4e-autotask-icalendar-event-target-function nil)
-        (mu4e-contexts nil)
-        (message-alternative-emails nil)
-        (user-mail-address "me@example.com")
-        ;; The RSVP flow requires a non-empty `user-full-name': gnus-icalendar
-        ;; derives the reply attendee's CN from it.  Bind it so the flow runs
-        ;; regardless of the ambient session (the CI runner leaves it empty).
-        (user-full-name "Test User")
-        (org-gcal-drawer-name "org-gcal")
-        (org-gcal-calendar-id-property "calendar-id"))
+  `(let ((mu4e-autotask-test--draft-to nil)
+         (mu4e-autotask-test--files nil)
+         (mu4e-autotask-test--prompted nil)
+         (mu4e-autotask-test--sent nil)
+         (mu4e-autotask-test--posted nil)
+         (mu4e-autotask-test--target-calls 0)
+         (mu4e-autotask-rules nil)
+         (mu4e-autotask-pre-action-hook nil)
+         (mu4e-autotask-handle-icalendar t)
+         (mu4e-autotask-icalendar-event-target-function nil)
+         (mu4e-contexts nil)
+         (message-alternative-emails nil)
+         (user-mail-address "me@example.com")
+         ;; The RSVP flow requires a non-empty `user-full-name': gnus-icalendar
+         ;; derives the reply attendee's CN from it.  Bind it so the flow runs
+         ;; regardless of the ambient session (the CI runner leaves it empty).
+         (user-full-name "Test User")
+         (org-gcal-drawer-name "org-gcal")
+         (org-gcal-calendar-id-property "calendar-id"))
      (unwind-protect
          (cl-letf (((symbol-function 'mu4e-compose-reply-to)
                     #'mu4e-autotask-test--reply-to)
@@ -732,8 +702,7 @@ around the dispatch, then return the message
 
 (defun mu4e-autotask-test--should-record (msg rules)
   "Assert dispatching MSG under RULES runs the recorder with MSG itself."
-  (should
-   (equal (mu4e-autotask-test--dispatch-record msg rules) msg)))
+  (should (equal (mu4e-autotask-test--dispatch-record msg rules) msg)))
 
 (defun mu4e-autotask-test--transformed-msg (regexp rep)
   "Return a fake REQUEST message whose iCalendar REGEXP is replaced by REP."
@@ -751,20 +720,20 @@ SUMMARY line without a value."
           ""
           (mu4e-autotask-test--invite-ics "REQUEST"))))
     (dolist (replacement replacements)
-      (setq ics
-            (string-replace (car replacement) (cdr replacement) ics)))
+      (setq ics (string-replace (car replacement) (cdr replacement) ics)))
     ics))
 
-(defun mu4e-autotask-test--no-summary-msg
-    (&optional subject &rest replacements)
+(defun mu4e-autotask-test--no-summary-msg (&optional subject &rest replacements)
   "Return a fake REQUEST message with Subject SUBJECT and no SUMMARY.
 SUBJECT is Meeting if nil.  REPLACEMENTS apply to its iCalendar text as in
 `mu4e-autotask-test--no-summary-ics'."
-  (mu4e-autotask-test--raw-invite-msg
-   (concat
-    (mu4e-autotask-test--invite-headers "REQUEST")
-    (apply #'mu4e-autotask-test--no-summary-ics replacements))
-   subject))
+  (mu4e-autotask-test--raw-invite-msg (concat
+                                       (mu4e-autotask-test--invite-headers
+                                        "REQUEST")
+                                       (apply
+                                        #'mu4e-autotask-test--no-summary-ics
+                                        replacements))
+                                      subject))
 
 (defun mu4e-autotask-test--recurring-msg ()
   "Return a fake REQUEST message for an event repeating weekly on Thu and Fri.
@@ -856,7 +825,8 @@ file path; the recorded entry text is in `mu4e-autotask-test--posted'."
           (mu4e-autotask-test--target-for org-file)))
     (mu4e-autotask-test--dispatch-rsvp
      msg
-     (or choice #'mu4e-autotask-test--choose-accept)
+     (or choice
+         #'mu4e-autotask-test--choose-accept)
      #'mu4e-autotask-test--send-running-hooks)
     org-file))
 
@@ -893,8 +863,7 @@ removed."
 Return the (HANDLE . PATH) conses in the order the attachments were visited."
   (let ((mu4e-autotask-test--saved nil))
     (mu4e-autotask-test--with-mime-parts parts
-      (mu4e-autotask-for-each-attachment
-       #'mu4e-autotask-test--record-save))
+      (mu4e-autotask-for-each-attachment #'mu4e-autotask-test--record-save))
     (nreverse mu4e-autotask-test--saved)))
 
 (defmacro mu4e-autotask-test--with-confirmed-send (send-fn &rest body)
@@ -904,8 +873,7 @@ Subject as `mu4e-autotask-test--message-subject' gives it."
   (declare (indent 1) (debug t))
   `(cl-letf (((symbol-function 'message-field-value)
               #'mu4e-autotask-test--message-subject)
-             ((symbol-function 'y-or-n-p)
-              #'mu4e-autotask-test--confirm-send)
+             ((symbol-function 'y-or-n-p) #'mu4e-autotask-test--confirm-send)
              ((symbol-function 'message-send-and-exit) ,send-fn))
      ,@body))
 
@@ -941,26 +909,20 @@ Bind `mu4e-autotask-test--browsed' to `unset' and the lexical variable
   "Assert that browsing all of single-line CONTENT visits and returns EXPECTED."
   (mu4e-autotask-test--with-browse-report
     (should
-     (equal
-      (mu4e-autotask-browse-url-matching
-       "\\(.+\\)" content)
-      expected))
+     (equal (mu4e-autotask-browse-url-matching "\\(.+\\)" content) expected))
     (should (equal mu4e-autotask-test--browsed expected))
     (should (equal reported (concat "Opening " expected)))))
 
-(defun mu4e-autotask-test--part
-    (content &optional mime-type encoding charset)
+(defun mu4e-autotask-test--part (content &optional mime-type encoding charset)
   "Return a MIME part whose body, as transferred, is CONTENT.
 The part carries the handle `mu4e-autotask-test--handle' returns for CONTENT,
 MIME-TYPE, ENCODING and CHARSET, and the same MIME type."
   (let ((type (or mime-type "text/plain")))
     (list
      :mime-type type
-     :handle
-     (mu4e-autotask-test--handle content type encoding charset))))
+     :handle (mu4e-autotask-test--handle content type encoding charset))))
 
-(defun mu4e-autotask-test--unsupported-encoding-part
-    (&optional mime-type)
+(defun mu4e-autotask-test--unsupported-encoding-part (&optional mime-type)
   "Return an inline part in a transfer encoding RFC 2045 does not define.
 Its MIME type is MIME-TYPE, defaulting to application/octet-stream."
   (mu4e-autotask-test--part "begin 644 x\n`\nend\n"
@@ -1001,9 +963,7 @@ CHARSET is the part's declared charset, or nil for none.  Return what
   (mu4e-autotask-test--browse-html (list
                                     (mu4e-autotask-test--part
                                      content
-                                     "text/html"
-                                     'quoted-printable
-                                     charset))
+                                     "text/html" 'quoted-printable charset))
                                    "href=\"\\([^\"]+\\)\">Apmokėti<"))
 
 (defun mu4e-autotask-test--opened (url)
@@ -1020,8 +980,7 @@ installed."
   `(cl-letf (((symbol-function 'org-gcal-post-at-point) nil)
              ((symbol-function 'read-multiple-choice)
               #'mu4e-autotask-test--choose-accept)
-             ((symbol-function 'y-or-n-p)
-              #'mu4e-autotask-test--confirm-send)
+             ((symbol-function 'y-or-n-p) #'mu4e-autotask-test--confirm-send)
              ((symbol-function 'message-send-and-exit)
               #'mu4e-autotask-test--send-running-hooks))
      ,@body))
@@ -1032,9 +991,7 @@ installed."
   "A single matching rule runs its action with the message."
   (mu4e-autotask-test--should-record
    '(:from ((:email "a@b.com")) :subject "Hello")
-   '((:sender-exact
-      "a@b.com"
-      :action-fn mu4e-autotask-test--record-call))))
+   '((:sender-exact "a@b.com" :action-fn mu4e-autotask-test--record-call))))
 
 (ert-deftest mu4e-autotask-test-dispatch-sender-with-name ()
   "Dispatch extracts the sender email regardless of contact plist key order.
@@ -1042,47 +999,35 @@ mu4e documents `:from' contacts as (:name NAME :email EMAIL), so the email must
 be read by key, not by position."
   (mu4e-autotask-test--should-record
    '(:from ((:name "Some One" :email "a@b.com")) :subject "Hello")
-   '((:sender-exact
-      "a@b.com"
-      :action-fn mu4e-autotask-test--record-call))))
+   '((:sender-exact "a@b.com" :action-fn mu4e-autotask-test--record-call))))
 
 (ert-deftest mu4e-autotask-test-dispatch-no-match ()
   "No matching rule leaves all actions unrun."
   (should-not
    (mu4e-autotask-test--dispatch-record
     '(:from ((:email "x@y.com")) :subject "Hi")
-    '((:sender-exact
-       "a@b.com"
-       :action-fn mu4e-autotask-test--record-call)))))
+    '((:sender-exact "a@b.com" :action-fn mu4e-autotask-test--record-call)))))
 
 (ert-deftest mu4e-autotask-test-dispatch-sender-match-fires ()
   "A `:sender-match' rule fires when its regexp matches the sender."
   (should
    (mu4e-autotask-test--dispatch-record
     '(:from ((:email "a@b.com")) :subject "Hi")
-    '((:sender-match
-       "@b\\.com$"
-       :action-fn mu4e-autotask-test--record-call)))))
+    '((:sender-match "@b\\.com$" :action-fn mu4e-autotask-test--record-call)))))
 
 (ert-deftest mu4e-autotask-test-dispatch-sender-match-no-match ()
   "A `:sender-match' rule whose regexp does not match leaves the action unrun."
   (should-not
    (mu4e-autotask-test--dispatch-record
     '(:from ((:email "a@c.com")) :subject "Hi")
-    '((:sender-match
-       "@b\\.com$"
-       :action-fn mu4e-autotask-test--record-call)))))
+    '((:sender-match "@b\\.com$" :action-fn mu4e-autotask-test--record-call)))))
 
-(ert-deftest
-    mu4e-autotask-test-dispatch-no-sender-criteria-never-matches
-    ()
+(ert-deftest mu4e-autotask-test-dispatch-no-sender-criteria-never-matches ()
   "A rule with no sender criteria never fires, even when its subject matches."
   (should-not
    (mu4e-autotask-test--dispatch-record
     '(:from ((:email "a@b.com")) :subject "Hi")
-    '((:subject-exact
-       "Hi"
-       :action-fn mu4e-autotask-test--record-call)))))
+    '((:subject-exact "Hi" :action-fn mu4e-autotask-test--record-call)))))
 
 (ert-deftest mu4e-autotask-test-dispatch-subject-exact-fires ()
   "A `:subject-exact' rule fires on an identical subject."
@@ -1109,9 +1054,7 @@ be read by key, not by position."
   (let ((mu4e-autotask-test--called nil)
         (msg '(:from ((:email "a@b.com")) :subject "Hello"))
         (mu4e-autotask-rules
-         '((:sender-exact
-            "a@b.com"
-            :action-fn mu4e-autotask-test--record-call)
+         '((:sender-exact "a@b.com" :action-fn mu4e-autotask-test--record-call)
            (:sender-match
             "@b\\.com$"
             :action-fn mu4e-autotask-test--record-call))))
@@ -1122,10 +1065,7 @@ be read by key, not by position."
   "Dispatch rejects a rule that sets both `:sender-exact' and `:sender-match'."
   (let ((msg '(:from ((:email "a@b.com")) :subject "Hi"))
         (mu4e-autotask-rules
-         '((:sender-exact
-            "a@b.com"
-            :sender-match "@b"
-            :action-fn ignore))))
+         '((:sender-exact "a@b.com" :sender-match "@b" :action-fn ignore))))
     (should-error (mu4e-autotask-dispatch msg) :type 'user-error)))
 
 (ert-deftest mu4e-autotask-test-dispatch-subject-both-set-errors ()
@@ -1146,17 +1086,14 @@ Validation must not depend on the rule being selected by the message sender."
         (mu4e-autotask-rules '((:sender-exact "a@b.com"))))
     (should-error (mu4e-autotask-dispatch msg) :type 'user-error)))
 
-(ert-deftest mu4e-autotask-test-dispatch-non-function-action-fn-errors
-    ()
+(ert-deftest mu4e-autotask-test-dispatch-non-function-action-fn-errors ()
   "Dispatch rejects a rule whose `:action-fn' is not a function."
   (let ((msg '(:from ((:email "a@b.com")) :subject "Hi"))
         (mu4e-autotask-rules
          '((:sender-exact "a@b.com" :action-fn "not-a-function"))))
     (should-error (mu4e-autotask-dispatch msg) :type 'user-error)))
 
-(ert-deftest
-    mu4e-autotask-test-dispatch-both-criteria-subject-mismatch
-    ()
+(ert-deftest mu4e-autotask-test-dispatch-both-criteria-subject-mismatch ()
   "A both-criteria rule does not fire on a sender-only match.
 The sender matches but the subject does not."
   (should-not
@@ -1167,8 +1104,7 @@ The sender matches but the subject does not."
        :subject-exact "X"
        :action-fn mu4e-autotask-test--record-call)))))
 
-(ert-deftest mu4e-autotask-test-dispatch-both-criteria-sender-mismatch
-    ()
+(ert-deftest mu4e-autotask-test-dispatch-both-criteria-sender-mismatch ()
   "A both-criteria rule does not fire on a subject-only match.
 The subject matches but the sender does not."
   (should-not
@@ -1183,8 +1119,7 @@ The subject matches but the sender does not."
   "The pre-action hook runs before any rule action."
   (let* ((order nil)
          (msg '(:from ((:email "a@b.com")) :subject "Hello"))
-         (mu4e-autotask-pre-action-hook
-          (list (lambda () (push 'hook order))))
+         (mu4e-autotask-pre-action-hook (list (lambda () (push 'hook order))))
          (mu4e-autotask-rules
           `((:sender-exact
              "a@b.com"
@@ -1197,8 +1132,7 @@ The subject matches but the sender does not."
   "A signaling pre-action hook member aborts before any action."
   (let ((mu4e-autotask-test--called nil)
         (msg '(:from ((:email "a@b.com")) :subject "Hello"))
-        (mu4e-autotask-pre-action-hook
-         '(mu4e-autotask-test--abort-hook))
+        (mu4e-autotask-pre-action-hook '(mu4e-autotask-test--abort-hook))
         (mu4e-autotask-rules
          '((:sender-exact
             "a@b.com"
@@ -1232,10 +1166,7 @@ matches it."
   "Subject matching during dispatch does not clobber global match data."
   (string-match "bar" "xxbar")
   (let ((mu4e-autotask-rules
-         '((:sender-exact
-            "a@b.com"
-            :subject-match "foo"
-            :action-fn ignore)))
+         '((:sender-exact "a@b.com" :subject-match "foo" :action-fn ignore)))
         (msg '(:from ((:email "a@b.com")) :subject "foofoo")))
     (mu4e-autotask-dispatch msg)
     (should (equal (match-beginning 0) 2))))
@@ -1246,16 +1177,13 @@ matches it."
     (mu4e-autotask-initialize)
     (should
      (member
-      '("Execute automation" . mu4e-autotask-dispatch)
-      mu4e-view-actions))
+      '("Execute automation" . mu4e-autotask-dispatch) mu4e-view-actions))
     (mu4e-autotask-initialize)
     (should
      (equal
       1
       (cl-count
-       '("Execute automation"
-         .
-         mu4e-autotask-dispatch)
+       '("Execute automation" . mu4e-autotask-dispatch)
        mu4e-view-actions
        :test #'equal)))))
 
@@ -1306,18 +1234,13 @@ matches it."
         "Agenda\tnotes\r"
         ":END:")))))
 
-(ert-deftest
-    mu4e-autotask-test-create-org-gcal-event-checks-long-lines
-    ()
+(ert-deftest mu4e-autotask-test-create-org-gcal-event-checks-long-lines ()
   "Text checks pass a safe line of a million characters, which is posted.
 A pattern that loops over a line before its marker overflows the regexp
 stack on such a line."
   (let ((long (make-string 1000000 ?x)))
     (pcase-dolist (`(,label ,line ,title . ,options)
-                   `(("Long description line"
-                      ,long
-                      "Review"
-                      :description ,long)
+                   `(("Long description line" ,long "Review" :description ,long)
                      ("Long location line"
                       ,(concat ":LOCATION: " long)
                       "Review"
@@ -1334,15 +1257,10 @@ stack on such a line."
                 "<2026-12-12 Sat 09:00-10:00>"
                 options)
          (should
-          (string-prefix-p
-           (concat "* " title "\n") mu4e-autotask-test--posted))
-         (should
-          (member
-           line (string-lines mu4e-autotask-test--posted))))))))
+          (string-prefix-p (concat "* " title "\n") mu4e-autotask-test--posted))
+         (should (member line (string-lines mu4e-autotask-test--posted))))))))
 
-(ert-deftest
-    mu4e-autotask-test-create-org-gcal-event-drops-padded-end-lines
-    ()
+(ert-deftest mu4e-autotask-test-create-org-gcal-event-drops-padded-end-lines ()
   "Description lines of only a padded :END:, in any letter case, are dropped."
   (mu4e-autotask-test--with-event-file file
     (mu4e-autotask-create-org-gcal-event
@@ -1364,8 +1282,7 @@ stack on such a line."
         "Line2"
         ":END:")))))
 
-(ert-deftest mu4e-autotask-test-create-org-gcal-event-timestamp-shapes
-    ()
+(ert-deftest mu4e-autotask-test-create-org-gcal-event-timestamp-shapes ()
   "An action can post a lone date or time, or a range of two timestamps.
 Those without day names are gnus-icalendar's literal output: a lone date for an
 all-day event, and for a multi-day one a range whose ends carry a time except
@@ -1386,14 +1303,9 @@ where the event starts or ends at midnight."
        (mu4e-autotask-create-org-gcal-event
         (cons file "cal@example.com") "Conference" timestamp)
        (should
-        (equal
-         (nth
-          5 (string-lines mu4e-autotask-test--posted))
-         timestamp))))))
+        (equal (nth 5 (string-lines mu4e-autotask-test--posted)) timestamp))))))
 
-(ert-deftest
-    mu4e-autotask-test-create-org-gcal-event-flattens-title-newlines
-    ()
+(ert-deftest mu4e-autotask-test-create-org-gcal-event-flattens-title-newlines ()
   "An action's event title has its lines trimmed and joined with \", \".
 Empty lines are dropped, so line breaks at either end add no comma."
   (mu4e-autotask-test--with-event-file file
@@ -1406,9 +1318,7 @@ Empty lines are dropped, so line breaks at either end add no comma."
       (car (string-lines mu4e-autotask-test--posted))
       "* Appointment, follow-up, Room 4"))))
 
-(ert-deftest
-    mu4e-autotask-test-create-org-gcal-event-unknown-keyword-errors
-    ()
+(ert-deftest mu4e-autotask-test-create-org-gcal-event-unknown-keyword-errors ()
   "A misspelled keyword to the event helper signals an error and posts nothing."
   (mu4e-autotask-test--with-event-file file
     (should
@@ -1430,23 +1340,21 @@ Empty lines are dropped, so line breaks at either end add no comma."
 The message names the argument at fault, the target file is not visited
 and nothing is posted.  This holds with case folding off."
   (mu4e-autotask-test--with-event-file file
-    (let*
-        ((range "<2026-12-11 Fri 13:00-14:00>")
-         (valid-target (cons file "cal@example.com"))
-         (keyword-line "\t#+property: ARCHIVE /tmp/x::")
-         (local-variables-line "/* Local Variables: */")
-         (local-variables-timestamp "<2026-12-11 Local Variables:>")
-         (file-setting
-          "Event text must not set file-wide settings: %S")
-         (drawer-end
-          "Event text must not hold an :END: that org-gcal misreads: %S")
-         (diary-sexp "Event text must not hold an Org diary sexp: %S")
-         (control "Event text must not hold a control character: %S")
-         (non-unicode
-          "Event text must not hold raw bytes or non-Unicode characters: %S")
-         (raw-title (decode-coding-string "Sync\377notes" 'utf-8))
-         (raw-description-line
-          (decode-coding-string "Bring\377 notes" 'utf-8)))
+    (let* ((range "<2026-12-11 Fri 13:00-14:00>")
+           (valid-target (cons file "cal@example.com"))
+           (keyword-line "\t#+property: ARCHIVE /tmp/x::")
+           (local-variables-line "/* Local Variables: */")
+           (local-variables-timestamp "<2026-12-11 Local Variables:>")
+           (file-setting "Event text must not set file-wide settings: %S")
+           (drawer-end
+            "Event text must not hold an :END: that org-gcal misreads: %S")
+           (diary-sexp "Event text must not hold an Org diary sexp: %S")
+           (control "Event text must not hold a control character: %S")
+           (non-unicode
+            "Event text must not hold raw bytes or non-Unicode characters: %S")
+           (raw-title (decode-coding-string "Sync\377notes" 'utf-8))
+           (raw-description-line
+            (decode-coding-string "Bring\377 notes" 'utf-8)))
       (pcase-dolist
           (`(,label ,refusal ,target ,title ,timestamp . ,options)
            (append
@@ -1458,9 +1366,8 @@ and nothing is posted.  This holds with case folding off."
              (pcase-lambda (`(,label ,title))
                (list
                 label
-                (format
-                 "Event title must be a string with a non-blank line: %S"
-                 title)
+                (format "Event title must be a string with a non-blank line: %S"
+                        title)
                 valid-target title range))
              '(("Nil title" nil)
                ("Non-string title" 10)
@@ -1470,11 +1377,10 @@ and nothing is posted.  This holds with case folding off."
              (pcase-lambda (`(,label ,timestamp))
                (list
                 label
-                (format
-                 (concat
-                  "Event time must be one active Org timestamp "
-                  "or range, no repeater: %S")
-                 timestamp)
+                (format (concat
+                         "Event time must be one active Org timestamp "
+                         "or range, no repeater: %S")
+                        timestamp)
                 valid-target "Appointment" timestamp))
              `(("Nil timestamp" nil)
                ("Not a timestamp" "tomorrow")
@@ -1483,17 +1389,14 @@ and nothing is posted.  This holds with case folding off."
                ("Two timestamps"
                 "<2026-12-11 Fri 13:00-14:00>\n<2026-12-12 Sat 13:00-14:00>")
                ("Repeater" "<2026-12-11 Fri 13:00-14:00 +1w>")
-               ("Upper-case repeater unit"
-                "<2026-12-11 Fri 13:00-14:00 +1W>")
+               ("Upper-case repeater unit" "<2026-12-11 Fri 13:00-14:00 +1W>")
                ("Trailing blank" ,(concat range " "))
                ("Bracket-closed" "<2026-12-11 Fri 13:00]")
-               ("Inactive range end"
-                "<2026-12-11 Fri>--[2026-12-12 Sat]")
+               ("Inactive range end" "<2026-12-11 Fri>--[2026-12-12 Sat]")
                ("Bracket-closed range start"
                 "<2026-12-11 Fri]--<2026-12-12 Sat>")
                ("Diary timestamp" "<%%(diary-float t 4 2)>")
-               ("Repeater with a one-digit day"
-                "<2026-12-1 Fri +1w>")))
+               ("Repeater with a one-digit day" "<2026-12-1 Fri +1w>")))
             `(("Non-string location"
                "Event location must be a string: 10"
                ,valid-target
@@ -1508,12 +1411,7 @@ and nothing is posted.  This holds with case folding off."
                :description 10))
             (mapcar
              (pcase-lambda (`(,label
-                              ,refusal
-                              ,text
-                              ,title
-                              ,timestamp
-                              .
-                              ,options))
+                              ,refusal ,text ,title ,timestamp . ,options))
                `(,label
                  ,(format refusal text)
                  ,valid-target
@@ -1602,11 +1500,7 @@ and nothing is posted.  This holds with case folding off."
                 "Appointment"
                 ,range
                 :description ,(concat (make-string 300 ?x) "%%(ignore)"))
-               ("NUL in title"
-                ,control
-                "Sync\0notes"
-                "Sync\0notes"
-                ,range)
+               ("NUL in title" ,control "Sync\0notes" "Sync\0notes" ,range)
                ("Escape in location"
                 ,control
                 "Room\e 5"
@@ -1646,11 +1540,7 @@ and nothing is posted.  This holds with case folding off."
                 "Sync\037notes"
                 "Sync\037notes"
                 ,range)
-               ("Raw byte in title"
-                ,non-unicode
-                ,raw-title
-                ,raw-title
-                ,range)
+               ("Raw byte in title" ,non-unicode ,raw-title ,raw-title ,range)
                ("Raw byte in location"
                 ,non-unicode
                 "Room\377 5"
@@ -1694,15 +1584,13 @@ and nothing is posted.  This holds with case folding off."
                 ,(concat "Bring" (string #x200000) " notes")
                 "Appointment"
                 ,range
-                :description
-                ,(concat "Agenda\nBring" (string #x200000) " notes"))
+                :description ,(concat "Agenda\nBring" (string #x200000) " notes"))
                ("Highest non-Unicode character short of raw bytes in location"
                 ,non-unicode
                 ,(concat "Room" (string #x3fff7f) " 5")
                 "Appointment"
                 ,range
-                :location
-                ,(concat "Room 4\nRoom" (string #x3fff7f) " 5"))
+                :location ,(concat "Room 4\nRoom" (string #x3fff7f) " 5"))
                ("End marker leading a description line"
                 ,drawer-end
                 "  :END: see agenda"
@@ -1728,8 +1616,7 @@ and nothing is posted.  This holds with case folding off."
            (cdr
             (should-error
              (let ((case-fold-search nil)
-                   (default-directory
-                    (mu4e-autotask-test--missing-directory)))
+                   (default-directory (mu4e-autotask-test--missing-directory)))
                (apply #'mu4e-autotask-create-org-gcal-event
                       target
                       title
@@ -1740,9 +1627,7 @@ and nothing is posted.  This holds with case folding off."
          (should-not (find-buffer-visiting file))
          (should-not mu4e-autotask-test--posted))))))
 
-(ert-deftest
-    mu4e-autotask-test-create-org-gcal-event-non-org-file-refused
-    ()
+(ert-deftest mu4e-autotask-test-create-org-gcal-event-non-org-file-refused ()
   "A target file that does not open in Org mode is refused before any write.
 No buffer is left visiting the file."
   (mu4e-autotask-test--with-event-file file
@@ -1766,8 +1651,7 @@ No buffer is left visiting the file."
         (buffer-string))
       mu4e-autotask-test--text-mode-cookie))))
 
-(ert-deftest
-    mu4e-autotask-test-create-org-gcal-event-without-org-gcal-refused
+(ert-deftest mu4e-autotask-test-create-org-gcal-event-without-org-gcal-refused
     ()
   "Without org-gcal the event helper signals a `user-error' before any write."
   (mu4e-autotask-test--with-rsvp
@@ -1787,8 +1671,7 @@ No buffer is left visiting the file."
 
 ;;; iCalendar RSVP
 
-(ert-deftest mu4e-autotask-test-icalendar-gate-prompts-and-quit-bails
-    ()
+(ert-deftest mu4e-autotask-test-icalendar-gate-prompts-and-quit-bails ()
   "A calendar-flagged message with no matching rule reaches the RSVP prompt.
 Quitting the prompt signals a `user-error'."
   (mu4e-autotask-test--with-rsvp
@@ -1800,9 +1683,7 @@ Quitting the prompt signals a `user-error'."
       (should mu4e-autotask-test--prompted)
       (should-not mu4e-autotask-test--posted))))
 
-(ert-deftest
-    mu4e-autotask-test-icalendar-non-request-bails-before-prompt
-    ()
+(ert-deftest mu4e-autotask-test-icalendar-non-request-bails-before-prompt ()
   "A calendar-flagged message that is not a meeting request never prompts."
   (mu4e-autotask-test--with-rsvp
     (let ((msg
@@ -1815,8 +1696,7 @@ Quitting the prompt signals a `user-error'."
       (should-not mu4e-autotask-test--prompted)
       (should-not mu4e-autotask-test--posted))))
 
-(ert-deftest mu4e-autotask-test-icalendar-empty-user-full-name-refused
-    ()
+(ert-deftest mu4e-autotask-test-icalendar-empty-user-full-name-refused ()
   "An empty variable `user-full-name' refuses the RSVP before prompting.
 gnus-icalendar derives the reply attendee's CN from it; an empty CN is
 invalid, so the flow must error rather than compose a broken reply."
@@ -1829,25 +1709,19 @@ invalid, so the flow must error rather than compose a broken reply."
        :type 'user-error)
       (should-not mu4e-autotask-test--prompted))))
 
-(ert-deftest
-    mu4e-autotask-test-icalendar-accept-sends-reply-to-organizer
-    ()
+(ert-deftest mu4e-autotask-test-icalendar-accept-sends-reply-to-organizer ()
   "Accepting an invitation composes an iTIP REPLY to the organizer and sends."
   (mu4e-autotask-test--with-rsvp
     (let ((msg (mu4e-autotask-test--request-msg)))
       (mu4e-autotask-test--accept-recording-content msg)
       (should (equal mu4e-autotask-test--draft-to "org@example.com"))
       (should
-       (string-match-p
-        "text/calendar; method=REPLY" mu4e-autotask-test--sent))
+       (string-match-p "text/calendar; method=REPLY" mu4e-autotask-test--sent))
       (with-current-buffer (mu4e-autotask-test--reply-buffer)
         (should (string-match-p "METHOD:REPLY" (buffer-string)))
-        (should
-         (string-match-p "PARTSTAT=ACCEPTED" (buffer-string)))))))
+        (should (string-match-p "PARTSTAT=ACCEPTED" (buffer-string)))))))
 
-(ert-deftest
-    mu4e-autotask-test-icalendar-accept-records-org-gcal-event
-    ()
+(ert-deftest mu4e-autotask-test-icalendar-accept-records-org-gcal-event ()
   "Accepting with a target function records the event after the send.
 The entry is appended to the target file's buffer."
   (mu4e-autotask-test--with-rsvp
@@ -1855,8 +1729,7 @@ The entry is appended to the target file's buffer."
            (org-file (mu4e-autotask-test--accept-records msg))
            (posted mu4e-autotask-test--posted))
       (should posted)
-      (should
-       (string-match-p mu4e-autotask-test--recorded-event-re posted))
+      (should (string-match-p mu4e-autotask-test--recorded-event-re posted))
       (should
        (equal
         posted
@@ -1864,9 +1737,7 @@ The entry is appended to the target file's buffer."
           (buffer-string))))
       (mu4e-autotask-test--should-leave-unsaved org-file ""))))
 
-(ert-deftest
-    mu4e-autotask-test-icalendar-installed-org-gcal-keeps-stub
-    ()
+(ert-deftest mu4e-autotask-test-icalendar-installed-org-gcal-keeps-stub ()
   "An org-gcal on `load-path' does not replace the recording stub.
 Skipped once org-gcal is loaded, as `require' would then not load the fake."
   (skip-unless (not (featurep 'org-gcal)))
@@ -1894,23 +1765,19 @@ Skipped once org-gcal is loaded, as `require' would then not load the fake."
      ("Cannot record a recurring event with org-gcal")
      mu4e-autotask-test--recurring-msg)
     ("File-setting text"
-     ("Event text must not set file-wide settings: %S"
-      "#+ARCHIVE: /tmp/x::")
+     ("Event text must not set file-wide settings: %S" "#+ARCHIVE: /tmp/x::")
      mu4e-autotask-test--request-msg
      "#+ARCHIVE: /tmp/x::")
-    ("Diary sexp text"
-     ("Event text must not hold an Org diary sexp: %S"
+    ("Diary sexp text" ("Event text must not hold an Org diary sexp: %S"
       "Agenda: see <%%(ignore)>")
-     mu4e-autotask-test--request-msg
-     "Agenda: see <%%(ignore)>")
+     mu4e-autotask-test--request-msg "Agenda: see <%%(ignore)>")
     ("Drawer-end text"
      ("Event text must not hold an :END: that org-gcal misreads: %S"
       ":END: see agenda")
      mu4e-autotask-test--request-msg
      "Agenda\\n:END: see agenda")
     ("Control-character text"
-     ("Event text must not hold a control character: %S"
-      "Sync\0notes")
+     ("Event text must not hold a control character: %S" "Sync\0notes")
      mu4e-autotask-test--no-summary-msg
      "Sync\0notes")
     ("Raw-byte text"
@@ -1946,15 +1813,12 @@ for each answer, and nothing posted.  Call it inside
          (should (equal mu4e-autotask-test--target-calls 1))
          (should-not mu4e-autotask-test--posted))))))
 
-(ert-deftest mu4e-autotask-test-icalendar-decline-sends-without-event
-    ()
+(ert-deftest mu4e-autotask-test-icalendar-decline-sends-without-event ()
   "Declining sends the RSVP but records no event despite a target function.
 This holds for invitations whose acceptance is refused too."
   (pcase-dolist (`(,label ,_ ,make-msg . ,args)
                  (cons
-                  '("One-off"
-                    nil
-                    mu4e-autotask-test--request-msg)
+                  '("One-off" nil mu4e-autotask-test--request-msg)
                   mu4e-autotask-test--unrecordable-invitations))
     (ert-info
      (label)
@@ -1969,12 +1833,9 @@ This holds for invitations whose acceptance is refused too."
          (should (equal mu4e-autotask-test--target-calls 0))
          (should-not mu4e-autotask-test--posted)
          (with-current-buffer (mu4e-autotask-test--reply-buffer)
-           (should
-            (string-match-p
-             "PARTSTAT=DECLINED" (buffer-string)))))))))
+           (should (string-match-p "PARTSTAT=DECLINED" (buffer-string)))))))))
 
-(ert-deftest mu4e-autotask-test-icalendar-unrecordable-accept-refused
-    ()
+(ert-deftest mu4e-autotask-test-icalendar-unrecordable-accept-refused ()
   "Accepting an invitation whose event is refused signals an error first.
 So does a tentative answer.  The error comes before the RSVP is sent, once the
 event target function returns a target: org-gcal cannot create recurring
@@ -1985,8 +1846,7 @@ events, and some text must not be written into the event file."
      (label)
      (mu4e-autotask-test--with-rsvp
        (mu4e-autotask-test--should-refuse-recording
-        (apply make-msg args)
-        (list 'user-error (apply #'format refusal)))))))
+        (apply make-msg args) (list 'user-error (apply #'format refusal)))))))
 
 (defun mu4e-autotask-test--should-have-sent-with-nil-target ()
   "Assert the RSVP went out, the target ran once and nothing was posted."
@@ -1994,9 +1854,7 @@ events, and some text must not be written into the event file."
   (should (equal mu4e-autotask-test--target-calls 1))
   (should-not mu4e-autotask-test--posted))
 
-(ert-deftest
-    mu4e-autotask-test-icalendar-unrecordable-target-nil-sends
-    ()
+(ert-deftest mu4e-autotask-test-icalendar-unrecordable-target-nil-sends ()
   "Accepting an invitation whose event is refused sends if no target is found.
 With the target function returning nil, no event would be recorded, so there
 is nothing to refuse.  The target function is called once."
@@ -2013,9 +1871,7 @@ is nothing to refuse.  The target function is called once."
           #'mu4e-autotask-test--send-running-hooks)
          (mu4e-autotask-test--should-have-sent-with-nil-target))))))
 
-(ert-deftest
-    mu4e-autotask-test-icalendar-unrecordable-without-target-sends
-    ()
+(ert-deftest mu4e-autotask-test-icalendar-unrecordable-without-target-sends ()
   "Without an event target, an invitation whose event is refused is answered."
   (pcase-dolist (`(,label ,_ ,make-msg . ,args)
                  mu4e-autotask-test--unrecordable-invitations)
@@ -2056,9 +1912,7 @@ is nothing to refuse.  The target function is called once."
          #'mu4e-autotask-test--send-running-hooks))
       (should-not mu4e-autotask-test--prompted)
       (should-not mu4e-autotask-test--sent)
-      (should
-       (equal
-        reported "No automation rule matched for this message")))))
+      (should (equal reported "No automation rule matched for this message")))))
 
 (ert-deftest mu4e-autotask-test-icalendar-no-calendar-part-errors ()
   "A flagged message without a text/calendar part signals a `user-error'."
@@ -2075,24 +1929,22 @@ is nothing to refuse.  The target function is called once."
 (ert-deftest mu4e-autotask-test-icalendar-nested-multipart-parses ()
   "A base64 calendar part nested in multipart/alternative reaches the prompt."
   (mu4e-autotask-test--with-rsvp
-    (let
-        ((msg
-          (mu4e-autotask-test--raw-invite-msg
-           (concat
-            mu4e-autotask-test--message-headers
-            "Content-Type: multipart/alternative; boundary=\"BND\"\n"
-            "\n"
-            "--BND\n"
-            "Content-Type: text/plain\n"
-            "\n"
-            "Meeting invitation\n"
-            "--BND\n"
-            "Content-Type: text/calendar; method=REQUEST; charset=utf-8\n"
-            "Content-Transfer-Encoding: base64\n"
-            "\n"
-            (base64-encode-string
-             (mu4e-autotask-test--invite-ics "REQUEST"))
-            "\n--BND--\n"))))
+    (let ((msg
+           (mu4e-autotask-test--raw-invite-msg
+            (concat
+             mu4e-autotask-test--message-headers
+             "Content-Type: multipart/alternative; boundary=\"BND\"\n"
+             "\n"
+             "--BND\n"
+             "Content-Type: text/plain\n"
+             "\n"
+             "Meeting invitation\n"
+             "--BND\n"
+             "Content-Type: text/calendar; method=REQUEST; charset=utf-8\n"
+             "Content-Transfer-Encoding: base64\n"
+             "\n"
+             (base64-encode-string (mu4e-autotask-test--invite-ics "REQUEST"))
+             "\n--BND--\n"))))
       (should-error
        (mu4e-autotask-test--dispatch-rsvp
         msg #'mu4e-autotask-test--choose-quit #'ignore)
@@ -2102,32 +1954,29 @@ is nothing to refuse.  The target function is called once."
 (ert-deftest mu4e-autotask-test-icalendar-nested-unsupported-part ()
   "An invitation with a nested S/MIME part is refused before the prompt."
   (mu4e-autotask-test--with-rsvp
-    (let
-        ((msg
-          (mu4e-autotask-test--raw-invite-msg
-           (concat
-            mu4e-autotask-test--message-headers
-            "Content-Type: multipart/mixed; boundary=\"BND\"\n"
-            "\n"
-            "--BND\n"
-            "Content-Type: text/calendar; method=REQUEST; charset=utf-8\n"
-            "Content-Transfer-Encoding: base64\n"
-            "\n"
-            (base64-encode-string
-             (mu4e-autotask-test--invite-ics "REQUEST"))
-            "\n--BND\n"
-            "Content-Type: application/pkcs7-mime; smime-type=signed-data\n"
-            "Content-Transfer-Encoding: base64\n"
-            "\n"
-            "AAAA\n"
-            "--BND--\n"))))
+    (let ((msg
+           (mu4e-autotask-test--raw-invite-msg
+            (concat
+             mu4e-autotask-test--message-headers
+             "Content-Type: multipart/mixed; boundary=\"BND\"\n"
+             "\n"
+             "--BND\n"
+             "Content-Type: text/calendar; method=REQUEST; charset=utf-8\n"
+             "Content-Transfer-Encoding: base64\n"
+             "\n"
+             (base64-encode-string (mu4e-autotask-test--invite-ics "REQUEST"))
+             "\n--BND\n"
+             "Content-Type: application/pkcs7-mime; smime-type=signed-data\n"
+             "Content-Transfer-Encoding: base64\n"
+             "\n"
+             "AAAA\n"
+             "--BND--\n"))))
       (should
        (equal
         (should-error
          (mu4e-autotask-test--dispatch-rsvp
           msg #'mu4e-autotask-test--choose-accept #'ignore))
-        '(user-error
-          "Unsupported Content-Type: application/pkcs7-mime")))
+        '(user-error "Unsupported Content-Type: application/pkcs7-mime")))
       (should-not mu4e-autotask-test--prompted))))
 
 (ert-deftest mu4e-autotask-test-icalendar-org-gcal-missing-errors ()
@@ -2142,8 +1991,7 @@ the recording to fail afterwards."
         (should-error (mu4e-autotask-dispatch msg) :type 'user-error))
       (should-not mu4e-autotask-test--sent))))
 
-(ert-deftest
-    mu4e-autotask-test-icalendar-org-gcal-missing-target-nil-sends-once
+(ert-deftest mu4e-autotask-test-icalendar-org-gcal-missing-target-nil-sends-once
     ()
   "Org-gcal absent with a nil-returning target sends and calls the target once.
 The pre-send org-gcal check resolves the target before the send; the post-send
@@ -2156,9 +2004,7 @@ hook must not invoke the side-effecting target again."
         (mu4e-autotask-dispatch msg))
       (mu4e-autotask-test--should-have-sent-with-nil-target))))
 
-(ert-deftest
-    mu4e-autotask-test-icalendar-broken-org-gcal-target-nil-sends
-    ()
+(ert-deftest mu4e-autotask-test-icalendar-broken-org-gcal-target-nil-sends ()
   "A missing org-gcal dependency lets an RSVP through for a nil target."
   (mu4e-autotask-test--with-rsvp
     (let ((mu4e-autotask-test--missing-library "aio")
@@ -2177,24 +2023,18 @@ hook must not invoke the side-effecting target again."
       (mu4e-autotask-test--should-refuse-recording
        (mu4e-autotask-test--request-msg)
        '(file-missing
-         "Cannot open load file"
-         "No such file or directory"
-         "aio")))))
+         "Cannot open load file" "No such file or directory" "aio")))))
 
-(ert-deftest
-    mu4e-autotask-test-icalendar-org-gcal-post-error-becomes-warning
-    ()
+(ert-deftest mu4e-autotask-test-icalendar-org-gcal-post-error-becomes-warning ()
   "Queue a warning if `org-gcal-post-at-point' fails after the RSVP."
   (mu4e-autotask-test--with-target-file (msg org-file "")
     (cl-letf (((symbol-function 'read-multiple-choice)
                #'mu4e-autotask-test--choose-accept)
-              ((symbol-function 'y-or-n-p)
-               #'mu4e-autotask-test--confirm-send)
+              ((symbol-function 'y-or-n-p) #'mu4e-autotask-test--confirm-send)
               ((symbol-function 'message-send-and-exit)
                #'mu4e-autotask-test--send-running-hooks)
               ((symbol-function 'org-gcal-post-at-point)
-               (lambda (&rest _)
-                 (error "Google Calendar sync failed"))))
+               (lambda (&rest _) (error "Google Calendar sync failed"))))
       (should
        (equal
         (mu4e-autotask-test--queued-warnings
@@ -2211,22 +2051,17 @@ hook must not invoke the side-effecting target again."
            #'mu4e-autotask-test--nonexistent-target))
       (cl-letf (((symbol-function 'read-multiple-choice)
                  #'mu4e-autotask-test--choose-accept)
-                ((symbol-function 'y-or-n-p)
-                 #'mu4e-autotask-test--refuse-send)
+                ((symbol-function 'y-or-n-p) #'mu4e-autotask-test--refuse-send)
                 ((symbol-function 'org-gcal-post-at-point)
                  #'mu4e-autotask-test--record-post))
         (should-error (mu4e-autotask-dispatch msg) :type 'user-error))
       (should (equal mu4e-autotask-test--target-calls 0))
       (should-not mu4e-autotask-test--posted))))
 
-(ert-deftest
-    mu4e-autotask-test-icalendar-description-sanitized-for-drawer
-    ()
+(ert-deftest mu4e-autotask-test-icalendar-description-sanitized-for-drawer ()
   "Description lines that would corrupt the org-gcal drawer are neutralized."
   (mu4e-autotask-test--with-rsvp
-    (let ((msg
-           (mu4e-autotask-test--request-msg
-            "Line1\\n:END:\\n* Heading")))
+    (let ((msg (mu4e-autotask-test--request-msg "Line1\\n:END:\\n* Heading")))
       (mu4e-autotask-test--accept-records msg)
       (let ((posted mu4e-autotask-test--posted))
         (should posted)
@@ -2238,14 +2073,9 @@ hook must not invoke the side-effecting target again."
         ;; :END: smuggled in via the description is gone.
         (should
          (equal
-          2
-          (cl-count
-           ":END:"
-           (split-string posted "\n")
-           :test #'string=)))))))
+          2 (cl-count ":END:" (split-string posted "\n") :test #'string=)))))))
 
-(ert-deftest
-    mu4e-autotask-test-icalendar-description-trailing-newline-no-blank
+(ert-deftest mu4e-autotask-test-icalendar-description-trailing-newline-no-blank
     ()
   "Newlines ending a DESCRIPTION, or before a dropped :END:, add no blank line.
 RFC 5545 allows a DESCRIPTION whose value ends with a `\\n' escape, decoding
@@ -2262,20 +2092,16 @@ inserted at all."
      (mu4e-autotask-test--with-rsvp
        (mu4e-autotask-test--accept-records
         (mu4e-autotask-test--request-msg description))
-       (should
-        (string-suffix-p ending mu4e-autotask-test--posted))))))
+       (should (string-suffix-p ending mu4e-autotask-test--posted))))))
 
-(ert-deftest
-    mu4e-autotask-test-icalendar-description-leading-blank-line-kept
-    ()
+(ert-deftest mu4e-autotask-test-icalendar-description-leading-blank-line-kept ()
   "A DESCRIPTION starting with a blank line is recorded with that line.
 org-gcal drops the drawer's timestamp line and up to two newlines after it."
   (mu4e-autotask-test--with-rsvp
     (mu4e-autotask-test--accept-records
      (mu4e-autotask-test--request-msg "\\nAgenda"))
     (should
-     (string-match-p
-      ">\n\n\nAgenda\n:END:\n\\'" mu4e-autotask-test--posted))))
+     (string-match-p ">\n\n\nAgenda\n:END:\n\\'" mu4e-autotask-test--posted))))
 
 (ert-deftest mu4e-autotask-test-icalendar-no-description-recorded ()
   "An invitation without DESCRIPTION records an entry without a description.
@@ -2284,8 +2110,7 @@ The org-gcal drawer closes right after the timestamp line."
     (mu4e-autotask-test--accept-records
      (mu4e-autotask-test--transformed-msg "^DESCRIPTION:.*\n" ""))
     (should mu4e-autotask-test--posted)
-    (should
-     (string-match-p ">\n:END:\n\\'" mu4e-autotask-test--posted))))
+    (should (string-match-p ">\n:END:\n\\'" mu4e-autotask-test--posted))))
 
 (ert-deftest
     mu4e-autotask-test-icalendar-description-blank-line-run-recorded-promptly
@@ -2298,9 +2123,7 @@ rescanning it, which would take time quadratic in the run's length."
       (mu4e-autotask-test--accept-records-promptly
        (mu4e-autotask-test--request-msg
         (concat
-         "Agenda"
-         (apply #'concat (make-list run "\\n"))
-         "end\\n\\n\\n")))
+         "Agenda" (apply #'concat (make-list run "\\n")) "end\\n\\n\\n")))
       (should
        (string-suffix-p
         (concat
@@ -2318,19 +2141,15 @@ them, which would take time quadratic in their length."
       (mu4e-autotask-test--accept-records-promptly
        (mu4e-autotask-test--transformed-msg
         "SUMMARY:Team meeting\nLOCATION:Room 5"
-        (concat
-         "SUMMARY:Team" blanks "meeting\nLOCATION:Room" blanks "5")))
+        (concat "SUMMARY:Team" blanks "meeting\nLOCATION:Room" blanks "5")))
       (let ((lines (string-lines mu4e-autotask-test--posted)))
         (should (member (concat "* Team" blanks "meeting") lines))
-        (should
-         (member (concat ":LOCATION: Room" blanks "5") lines))))))
+        (should (member (concat ":LOCATION: Room" blanks "5") lines))))))
 
-(ert-deftest mu4e-autotask-test-icalendar-sanitizer-ignores-case-fold
-    ()
+(ert-deftest mu4e-autotask-test-icalendar-sanitizer-ignores-case-fold ()
   "A lowercase drawer closer is dropped even when case folding is off."
   (mu4e-autotask-test--with-rsvp
-    (let ((msg
-           (mu4e-autotask-test--request-msg "Line1\\n:end:\\nLine2"))
+    (let ((msg (mu4e-autotask-test--request-msg "Line1\\n:end:\\nLine2"))
           (case-fold-search nil))
       (mu4e-autotask-test--accept-records msg)
       (let ((posted mu4e-autotask-test--posted))
@@ -2341,14 +2160,9 @@ them, which would take time quadratic in their length."
         ;; must be dropped like the uppercase one.
         (should
          (equal
-          0
-          (cl-count
-           ":end:"
-           (split-string posted "\n")
-           :test #'string=)))))))
+          0 (cl-count ":end:" (split-string posted "\n") :test #'string=)))))))
 
-(ert-deftest mu4e-autotask-test-icalendar-tentative-partstat-and-event
-    ()
+(ert-deftest mu4e-autotask-test-icalendar-tentative-partstat-and-event ()
   "A tentative RSVP replies with PARTSTAT=TENTATIVE and records the event."
   (mu4e-autotask-test--with-rsvp
     (let ((msg (mu4e-autotask-test--request-msg)))
@@ -2357,8 +2171,7 @@ them, which would take time quadratic in their length."
        #'mu4e-autotask-test--choose-tentative)
       (should mu4e-autotask-test--posted)
       (with-current-buffer (mu4e-autotask-test--reply-buffer)
-        (should
-         (string-match-p "PARTSTAT=TENTATIVE" (buffer-string)))))))
+        (should (string-match-p "PARTSTAT=TENTATIVE" (buffer-string)))))))
 
 (ert-deftest mu4e-autotask-test-icalendar-target-nil-skips-event ()
   "A target function returning nil sends the RSVP without recording."
@@ -2381,8 +2194,7 @@ them, which would take time quadratic in their length."
       (mu4e-autotask-test--accept-recording-content msg)
       (should mu4e-autotask-test--sent)
       (with-current-buffer (mu4e-autotask-test--reply-buffer)
-        (should
-         (string-match-p "PARTSTAT=ACCEPTED" (buffer-string)))))))
+        (should (string-match-p "PARTSTAT=ACCEPTED" (buffer-string)))))))
 
 (ert-deftest mu4e-autotask-test-icalendar-reply-folded-to-75-octets ()
   "Non-ASCII reply lines are folded to RFC 5545's 75-octet limit.
@@ -2398,11 +2210,11 @@ not characters."
       ;; reassemble the long summary intact either way.
       (should
        (string-match-p
-        (concat "^SUMMARY:\\(?:Accepted: \\)?" summary "$")
+        (concat
+         "^SUMMARY:\\(?:Accepted: \\)?" summary "$")
         (mu4e-autotask-test--unfolded-reply))))))
 
-(ert-deftest mu4e-autotask-test-icalendar-reply-long-line-round-trips
-    ()
+(ert-deftest mu4e-autotask-test-icalendar-reply-long-line-round-trips ()
   "A long ATTENDEE line folds into 75-octet lines and unfolds intact.
 Folding a line repeatedly must keep every physical line within the limit,
 mark each continuation with exactly one leading space, and lose nothing."
@@ -2414,54 +2226,41 @@ mark each continuation with exactly one leading space, and lose nothing."
              cn
              ":MAILTO:me@example.com"))
            (msg
-            (mu4e-autotask-test--transformed-msg
-             "CN=Me" (concat "CN=" cn))))
+            (mu4e-autotask-test--transformed-msg "CN=Me" (concat "CN=" cn))))
       (mu4e-autotask-test--accept-recording-content msg)
       (should
        (string-match-p
         (concat "^" (regexp-quote attendee) "$")
         (mu4e-autotask-test--unfolded-reply))))))
 
-(ert-deftest
-    mu4e-autotask-test-icalendar-location-collapsed-to-one-line
-    ()
+(ert-deftest mu4e-autotask-test-icalendar-location-collapsed-to-one-line ()
   "A multi-line event location lands in the LOCATION property on one line.
 Its lines are trimmed of blanks and joined with \", \", empty ones dropped."
   (mu4e-autotask-test--with-rsvp
     (let ((msg
            (mu4e-autotask-test--transformed-msg
-            "LOCATION:Room 5"
-            "LOCATION:\\\\nRoom 5 \\\\n \\\\n Floor 2\\\\n")))
+            "LOCATION:Room 5" "LOCATION:\\\\nRoom 5 \\\\n \\\\n Floor 2\\\\n")))
       (mu4e-autotask-test--accept-records msg)
       (should mu4e-autotask-test--posted)
       (should
        (string-match-p
         "^:LOCATION: Room 5, Floor 2$" mu4e-autotask-test--posted)))))
 
-(ert-deftest
-    mu4e-autotask-test-icalendar-missing-or-blank-location-omitted
-    ()
+(ert-deftest mu4e-autotask-test-icalendar-missing-or-blank-location-omitted ()
   "A missing, empty or blank event location writes no LOCATION line.
 A blank location has only line breaks and blanks."
   (dolist (location-line
-           '(""
-             "LOCATION:\n"
-             "LOCATION: \n"
-             "LOCATION:\\\\n \\\\n\n"))
+           '("" "LOCATION:\n" "LOCATION: \n" "LOCATION:\\\\n \\\\n\n"))
     (ert-info
-     ((mu4e-autotask-test--case-label "LOCATION line: %S"
-                                      location-line))
+     ((mu4e-autotask-test--case-label "LOCATION line: %S" location-line))
      (mu4e-autotask-test--with-rsvp
        (mu4e-autotask-test--accept-records
-        (mu4e-autotask-test--transformed-msg
-         "LOCATION:Room 5\n" location-line))
+        (mu4e-autotask-test--transformed-msg "LOCATION:Room 5\n" location-line))
        (should mu4e-autotask-test--posted)
        (should-not
         (string-match-p "^:LOCATION:" mu4e-autotask-test--posted))))))
 
-(ert-deftest
-    mu4e-autotask-test-icalendar-custom-org-gcal-names-honored
-    ()
+(ert-deftest mu4e-autotask-test-icalendar-custom-org-gcal-names-honored ()
   "Customized org-gcal drawer and property names are used in the entry."
   (mu4e-autotask-test--with-rsvp
     (let ((msg (mu4e-autotask-test--request-msg))
@@ -2475,8 +2274,7 @@ A blank location has only line breaks and blanks."
         (should-not (string-match-p "^:calendar-id:" posted))
         (should-not (string-match-p "^:org-gcal:$" posted))))))
 
-(ert-deftest mu4e-autotask-test-icalendar-multiline-summary-collapsed
-    ()
+(ert-deftest mu4e-autotask-test-icalendar-multiline-summary-collapsed ()
   "A multi-line event summary lands in the org heading on one line.
 Its lines are trimmed of blanks and joined with \", \", empty ones dropped."
   (mu4e-autotask-test--with-rsvp
@@ -2498,27 +2296,23 @@ Its lines are trimmed of blanks and joined with \", \", empty ones dropped."
 The Subject's lines are trimmed of blanks and joined with \", \", empty
 ones dropped.  With an empty or blank Subject as well, the event is
 titled (no title)."
-  (dolist (summary-line
-           '("" "SUMMARY:\n" "SUMMARY: \n" "SUMMARY:\\n\n"))
+  (dolist (summary-line '("" "SUMMARY:\n" "SUMMARY: \n" "SUMMARY:\\n\n"))
     (pcase-dolist (`(,subject . ,title)
                    '(("Meeting" . "Meeting")
                      (" Meeting " . "Meeting")
                      ("\tMeeting\t" . "Meeting")
-                     ("\nTeam meeting \n \n Room 9\n"
-                      .
-                      "Team meeting, Room 9")
+                     ("\nTeam meeting \n \n Room 9\n" . "Team meeting, Room 9")
                      ("" . "(no title)")
                      (" " . "(no title)")
                      (" \t" . "(no title)")))
       (ert-info
-       ((mu4e-autotask-test--case-label
-         "SUMMARY line: %S, Subject: %S"
-         summary-line subject))
+       ((mu4e-autotask-test--case-label "SUMMARY line: %S, Subject: %S"
+                                        summary-line
+                                        subject))
        (mu4e-autotask-test--with-rsvp
          (mu4e-autotask-test--accept-records
           (mu4e-autotask-test--no-summary-msg
-           subject
-           (cons "LOCATION:" (concat summary-line "LOCATION:"))))
+           subject (cons "LOCATION:" (concat summary-line "LOCATION:"))))
          (should
           (string-match-p
            (concat
@@ -2532,17 +2326,13 @@ titled (no title)."
     (should (string-match-p "PARTSTAT=ACCEPTED" reply))
     (should-not (string-match-p "^SUMMARY" reply))))
 
-(ert-deftest
-    mu4e-autotask-test-icalendar-no-summary-reply-omits-summary
-    ()
+(ert-deftest mu4e-autotask-test-icalendar-no-summary-reply-omits-summary ()
   "The reply to an invitation without SUMMARY carries no SUMMARY either."
   (mu4e-autotask-test--with-rsvp
     (mu4e-autotask-test--should-reply-without-summary
      (mu4e-autotask-test--no-summary-msg))))
 
-(ert-deftest
-    mu4e-autotask-test-icalendar-no-summary-reply-mixed-line-endings
-    ()
+(ert-deftest mu4e-autotask-test-icalendar-no-summary-reply-mixed-line-endings ()
   "An invitation without SUMMARY that mixes CRLF and LF endings is answered.
 Its quoted-printable part encodes the CRs, so they survive the CR removal of
 reading the message file, and decoding keeps the CRs of mixed endings.  Only the
@@ -2552,12 +2342,10 @@ pre-Emacs 31 parser accepts such an invitation."
     (mu4e-autotask-test--should-reply-without-summary
      (mu4e-autotask-test--raw-invite-msg
       (concat
-       (mu4e-autotask-test--invite-headers "REQUEST"
-                                           nil 'quoted-printable)
+       (mu4e-autotask-test--invite-headers "REQUEST" nil 'quoted-printable)
        (quoted-printable-encode-string
         (mu4e-autotask-test--no-summary-ics
-         '("\n" . "\r\n")
-         '("PRODID:Test\r\n" . "PRODID:Test\n"))))))))
+         '("\n" . "\r\n") '("PRODID:Test\r\n" . "PRODID:Test\n"))))))))
 
 (ert-deftest mu4e-autotask-test-icalendar-crlf-message-answered ()
   "An invitation stored with CRLF line endings is answered."
@@ -2573,8 +2361,7 @@ pre-Emacs 31 parser accepts such an invitation."
      (string-match-p
       "PARTSTAT=ACCEPTED" (mu4e-autotask-test--unfolded-reply)))))
 
-(ert-deftest
-    mu4e-autotask-test-icalendar-no-summary-reply-lowercase-component
+(ert-deftest mu4e-autotask-test-icalendar-no-summary-reply-lowercase-component
     ()
   "An invitation without SUMMARY and with a lowercase VEVENT is answered.
 This holds with case folding off.  Only the Emacs 31 parser accepts a
@@ -2583,16 +2370,14 @@ lowercase component name."
   (mu4e-autotask-test--with-rsvp
     (let ((case-fold-search nil))
       (mu4e-autotask-test--should-reply-without-summary
-       (mu4e-autotask-test--no-summary-msg
-        nil '("VEVENT" . "vevent"))))))
+       (mu4e-autotask-test--no-summary-msg nil '("VEVENT" . "vevent"))))))
 
-(ert-deftest
-    mu4e-autotask-test-icalendar-event-respects-narrowed-buffer
-    ()
+(ert-deftest mu4e-autotask-test-icalendar-event-respects-narrowed-buffer ()
   "Recording appends at the buffer's true end despite its narrowing.
 The pre-visited buffer's restriction and point are restored afterwards."
-  (mu4e-autotask-test--with-target-file
-      (msg org-file "* Existing\n** Nested\nBody\n")
+  (mu4e-autotask-test--with-target-file (msg
+                                         org-file
+                                         "* Existing\n** Nested\nBody\n")
     (let ((buf (find-file-noselect org-file)))
       (with-current-buffer buf
         ;; Narrow to the "** Nested\n" line, point inside it.
@@ -2613,9 +2398,7 @@ The pre-visited buffer's restriction and point are restored afterwards."
         (should (equal (point-max) 22))
         (should (equal (point) 15))))))
 
-(ert-deftest
-    mu4e-autotask-test-icalendar-event-recorded-past-unsaved-buffer
-    ()
+(ert-deftest mu4e-autotask-test-icalendar-event-recorded-past-unsaved-buffer ()
   "Recording appends to a target file's buffer with unsaved edits, unsaved.
 org-gcal edits the entry it posts without saving, so a recording that refused
 such a buffer refused the next one in the session, after its RSVP had been
@@ -2627,19 +2410,15 @@ sent.  Saving would save the user's edits too."
     (should-not (mu4e-autotask-test--accept-warnings msg))
     (should
      (string-prefix-p
-      "* Existing\nUnsaved note\n* Team meeting\n"
-      mu4e-autotask-test--posted))
-    (mu4e-autotask-test--should-leave-unsaved
-     org-file "* Existing\n")))
+      "* Existing\nUnsaved note\n* Team meeting\n" mu4e-autotask-test--posted))
+    (mu4e-autotask-test--should-leave-unsaved org-file "* Existing\n")))
 
 (defmacro mu4e-autotask-test--with-open-capture (file &rest body)
   "Run BODY while an org-capture of an entry into FILE is open, then abort it."
   (declare (indent 1) (debug t))
   (let ((capture (make-symbol "capture")))
     `(let ((org-capture-templates
-            (list
-             (list
-              "t" "Test" 'entry (list 'file ,file) "* Captured"))))
+            (list (list "t" "Test" 'entry (list 'file ,file) "* Captured"))))
        (org-capture nil "t")
        (let ((,capture (current-buffer)))
          (should (buffer-local-value 'org-capture-mode ,capture))
@@ -2666,13 +2445,12 @@ each malformed part."
           (mu4e-autotask-test--follow-up-warnings refusal)))
         (should-not mu4e-autotask-test--posted)))))
 
-(ert-deftest
-    mu4e-autotask-test-icalendar-non-org-file-keeps-open-buffer
-    ()
+(ert-deftest mu4e-autotask-test-icalendar-non-org-file-keeps-open-buffer ()
   "Refusing a non-Org target file keeps a buffer the user already had open.
 Nothing is written to that buffer or posted."
-  (mu4e-autotask-test--with-target-file
-      (msg org-file mu4e-autotask-test--text-mode-cookie)
+  (mu4e-autotask-test--with-target-file (msg
+                                         org-file
+                                         mu4e-autotask-test--text-mode-cookie)
     (let ((buffer (find-file-noselect org-file)))
       (should
        (equal
@@ -2779,8 +2557,7 @@ folding off."
            "Sync <%%(ignore)>"
            mu4e-autotask-test--no-summary-msg
            "Sync <%%(ignore)>"))
-         ("Event text must not hold a control character: %S"
-          ("NUL Subject"
+         ("Event text must not hold a control character: %S" ("NUL Subject"
            "Sync\0notes"
            mu4e-autotask-test--no-summary-msg
            "Sync\0notes")
@@ -2836,9 +2613,7 @@ folding off."
             (apply make-msg args)
             (list 'user-error (format refusal text)))))))))
 
-(ert-deftest
-    mu4e-autotask-test-icalendar-unsafe-text-boundaries-recorded
-    ()
+(ert-deftest mu4e-autotask-test-icalendar-unsafe-text-boundaries-recorded ()
   "Text that is harmless where the entry puts it is recorded.
 Such are \"#+\" after other text on a description line or starting the title or
 location; \"-*-\" in the location or description; a single \"%\" before a
@@ -2846,69 +2621,65 @@ parenthesis; \":PROPERTIES:\" in the title; a description line of only
 \":END:\", in any letter case and with surrounding blanks, which is dropped; and
 decoded non-ASCII text up to the highest Unicode character.  The line written
 from that text is posted."
-  (pcase-dolist
-      (`(,label ,line ,make-msg . ,args)
-       '(("Percent before a parenthesis"
-          "Up 5%(est.)"
-          mu4e-autotask-test--request-msg
-          "Up 5%(est.)")
-         ("Inline keyword description"
-          "Agenda: see #+ARCHIVE: docs"
-          mu4e-autotask-test--request-msg
-          "Agenda: see #+ARCHIVE: docs")
-         ("File variables description"
-          "Sync -*- mode: text -*-"
-          mu4e-autotask-test--request-msg
-          "Sync -*- mode: text -*-")
-         ("File variables location"
-          ":LOCATION: Room 5 -*- mode: text -*-"
-          mu4e-autotask-test--transformed-msg
-          "LOCATION:Room 5"
-          "LOCATION:Room 5 -*- mode: text -*-")
-         ("Keyword location"
-          ":LOCATION: #+ARCHIVE: x"
-          mu4e-autotask-test--transformed-msg
-          "LOCATION:Room 5"
-          "LOCATION:#+ARCHIVE: x")
-         ("Keyword title"
-          "* #+ARCHIVE: x"
-          mu4e-autotask-test--transformed-msg
-          "SUMMARY:Team meeting"
-          "SUMMARY:#+ARCHIVE: x")
-         ("Property drawer opener title"
-          "* Sync :PROPERTIES: notes"
-          mu4e-autotask-test--transformed-msg
-          "SUMMARY:Team meeting"
-          "SUMMARY:Sync :PROPERTIES: notes")
-         ;; Spaces, not tabs: Emacs 31's iCalendar parser drops
-         ;; the text up to a tab.
-         ("Blank-padded own-line end marker in description"
-          "Notes"
-          mu4e-autotask-test--request-msg
-          "Agenda\\n  :end: \\nNotes")
-         ("Non-ASCII description"
-          "Café ÿ €"
-          mu4e-autotask-test--request-msg
-          "Café ÿ €")
-         ("Emoji title"
-          "* Sync \U0001F600"
-          mu4e-autotask-test--transformed-msg
-          "SUMMARY:Team meeting"
-          "SUMMARY:Sync \U0001F600")
-         ("Highest Unicode character in description"
-          "Sync \U0010FFFF"
-          mu4e-autotask-test--request-msg
-          "Sync \U0010FFFF")))
+  (pcase-dolist (`(,label ,line ,make-msg . ,args)
+                 '(("Percent before a parenthesis"
+                    "Up 5%(est.)"
+                    mu4e-autotask-test--request-msg
+                    "Up 5%(est.)")
+                   ("Inline keyword description"
+                    "Agenda: see #+ARCHIVE: docs"
+                    mu4e-autotask-test--request-msg
+                    "Agenda: see #+ARCHIVE: docs")
+                   ("File variables description"
+                    "Sync -*- mode: text -*-"
+                    mu4e-autotask-test--request-msg
+                    "Sync -*- mode: text -*-")
+                   ("File variables location"
+                    ":LOCATION: Room 5 -*- mode: text -*-"
+                    mu4e-autotask-test--transformed-msg
+                    "LOCATION:Room 5"
+                    "LOCATION:Room 5 -*- mode: text -*-")
+                   ("Keyword location"
+                    ":LOCATION: #+ARCHIVE: x"
+                    mu4e-autotask-test--transformed-msg
+                    "LOCATION:Room 5"
+                    "LOCATION:#+ARCHIVE: x")
+                   ("Keyword title"
+                    "* #+ARCHIVE: x"
+                    mu4e-autotask-test--transformed-msg
+                    "SUMMARY:Team meeting"
+                    "SUMMARY:#+ARCHIVE: x")
+                   ("Property drawer opener title"
+                    "* Sync :PROPERTIES: notes"
+                    mu4e-autotask-test--transformed-msg
+                    "SUMMARY:Team meeting"
+                    "SUMMARY:Sync :PROPERTIES: notes")
+                   ;; Spaces, not tabs: Emacs 31's iCalendar parser drops
+                   ;; the text up to a tab.
+                   ("Blank-padded own-line end marker in description"
+                    "Notes"
+                    mu4e-autotask-test--request-msg
+                    "Agenda\\n  :end: \\nNotes")
+                   ("Non-ASCII description"
+                    "Café ÿ €"
+                    mu4e-autotask-test--request-msg
+                    "Café ÿ €")
+                   ("Emoji title"
+                    "* Sync \U0001F600"
+                    mu4e-autotask-test--transformed-msg
+                    "SUMMARY:Team meeting"
+                    "SUMMARY:Sync \U0001F600")
+                   ("Highest Unicode character in description"
+                    "Sync \U0010FFFF"
+                    mu4e-autotask-test--request-msg
+                    "Sync \U0010FFFF")))
     (ert-info
      (label)
      (mu4e-autotask-test--with-rsvp
        (mu4e-autotask-test--accept-records (apply make-msg args))
-       (should
-        (member
-         line (split-string mu4e-autotask-test--posted "\n")))))))
+       (should (member line (split-string mu4e-autotask-test--posted "\n")))))))
 
-(ert-deftest mu4e-autotask-test-icalendar-event-refused-during-capture
-    ()
+(ert-deftest mu4e-autotask-test-icalendar-event-refused-during-capture ()
   "Recording refuses while an org-capture into the target file is open.
 Aborting that capture deletes the region it captures into, which would take
 in an entry appended at its end.  The refusal surfaces as the follow-up
@@ -2926,27 +2697,21 @@ warning, with nothing appended or posted."
             org-file
             " has an org-capture in progress; not recording the event"))))
         (should-not mu4e-autotask-test--posted)
-        (should
-         (equal (mu4e-autotask-test--whole-text base) before))))))
+        (should (equal (mu4e-autotask-test--whole-text base) before))))))
 
-(ert-deftest
-    mu4e-autotask-test-icalendar-event-recorded-during-other-capture
-    ()
+(ert-deftest mu4e-autotask-test-icalendar-event-recorded-during-other-capture ()
   "Recording proceeds while an org-capture into another file is open.
 The target file is visited, as it is whenever a capture into it is open."
   (mu4e-autotask-test--with-target-file (msg org-file "")
     (find-file-noselect org-file)
-    (mu4e-autotask-test--with-open-capture
-        (mu4e-autotask-test--temp-file ".org")
+    (mu4e-autotask-test--with-open-capture (mu4e-autotask-test--temp-file
+                                            ".org")
       (should-not (mu4e-autotask-test--accept-warnings msg))
       (should
        (string-match-p
-        mu4e-autotask-test--recorded-event-re
-        mu4e-autotask-test--posted)))))
+        mu4e-autotask-test--recorded-event-re mu4e-autotask-test--posted)))))
 
-(ert-deftest
-    mu4e-autotask-test-icalendar-event-recorded-past-indirect-buffer
-    ()
+(ert-deftest mu4e-autotask-test-icalendar-event-recorded-past-indirect-buffer ()
   "Recording proceeds past an indirect buffer of the target file.
 Only one that an org-capture is open in refuses it."
   (mu4e-autotask-test--with-target-file (msg org-file "* Existing\n")
@@ -2957,17 +2722,13 @@ Only one that an org-capture is open in refuses it."
      (string-prefix-p
       "* Existing\n* Team meeting\n" mu4e-autotask-test--posted))))
 
-(ert-deftest mu4e-autotask-test-icalendar-no-organizer-uses-reply-to
-    ()
+(ert-deftest mu4e-autotask-test-icalendar-no-organizer-uses-reply-to ()
   "Without an ORGANIZER property, the RSVP goes to the message's Reply-To."
   (mu4e-autotask-test--with-rsvp
-    (let ((msg
-           (mu4e-autotask-test--no-organizer-msg
-            "replyto@example.com")))
+    (let ((msg (mu4e-autotask-test--no-organizer-msg "replyto@example.com")))
       (mu4e-autotask-test--accept-recording-content msg)
       (should mu4e-autotask-test--sent)
-      (should
-       (equal mu4e-autotask-test--draft-to "replyto@example.com")))))
+      (should (equal mu4e-autotask-test--draft-to "replyto@example.com")))))
 
 (ert-deftest mu4e-autotask-test-icalendar-no-organizer-uses-from ()
   "Without ORGANIZER and Reply-To, the RSVP goes to the message's From."
@@ -2975,11 +2736,9 @@ Only one that an org-capture is open in refuses it."
     (let ((msg (mu4e-autotask-test--no-organizer-msg)))
       (mu4e-autotask-test--accept-recording-content msg)
       (should mu4e-autotask-test--sent)
-      (should
-       (equal mu4e-autotask-test--draft-to "sender@example.com")))))
+      (should (equal mu4e-autotask-test--draft-to "sender@example.com")))))
 
-(ert-deftest mu4e-autotask-test-icalendar-organizer-all-absent-errors
-    ()
+(ert-deftest mu4e-autotask-test-icalendar-organizer-all-absent-errors ()
   "Organizer resolution errors when ORGANIZER, Reply-To, and From are absent.
 `mu4e-autotask-dispatch' asserts a string sender from `:from' before the RSVP
 path runs, and the organizer falls back to that same `:from', so this guard is
@@ -2988,11 +2747,7 @@ directly."
   (mu4e-autotask-test--with-rsvp
     (let* ((file (mu4e-autotask-test--write-invite "REQUEST" nil t))
            (msg
-            `(:path
-              ,file
-              :from nil
-              :subject "Meeting"
-              :flags (seen calendar))))
+            `(:path ,file :from nil :subject "Meeting" :flags (seen calendar))))
       (mu4e-autotask--with-mime-handle
        (handle msg "text/calendar")
        (let ((event
@@ -3002,9 +2757,7 @@ directly."
           (mu4e-autotask--icalendar-organizer msg event)
           :type 'user-error))))))
 
-(ert-deftest
-    mu4e-autotask-test-icalendar-second-rsvp-keeps-pending-reply
-    ()
+(ert-deftest mu4e-autotask-test-icalendar-second-rsvp-keeps-pending-reply ()
   "A second RSVP must not clobber a pending draft's calendar payload.
 mml resolves buffer-attached parts at send time, so each RSVP needs its own
 reply buffer: with a shared buffer, a draft surviving past the flow (a
@@ -3025,8 +2778,7 @@ failed or quit send) would mail the next invitation's reply instead."
         (mu4e-autotask-test--dispatch-rsvp
          msg-b #'mu4e-autotask-test--choose-accept #'ignore)
         (with-current-buffer reply-buffer-a
-          (should
-           (string-match-p "UID:test-uid-1" (buffer-string))))))))
+          (should (string-match-p "UID:test-uid-1" (buffer-string))))))))
 
 (defvar mu4e-compose-reply-include-mime-types)
 
@@ -3039,8 +2791,7 @@ mu4e's reply copies the parts whose types
           (included 'unset))
       (cl-letf (((symbol-function 'mu4e-compose-reply-to)
                  (lambda (to)
-                   (setq included
-                         mu4e-compose-reply-include-mime-types)
+                   (setq included mu4e-compose-reply-include-mime-types)
                    (mu4e-autotask-test--reply-to to))))
         (mu4e-autotask-test--dispatch-rsvp
          (mu4e-autotask-test--request-msg)
@@ -3068,15 +2819,12 @@ follows it, so the reply's alternative is the signed part's only child."
          (mu4e-autotask-test--request-msg)
          #'mu4e-autotask-test--choose-accept
          #'mu4e-autotask-test--send-recording-mml)))
-    (mu4e-autotask-test--should-secure-all
-     mu4e-autotask-test--sent 'sign)
+    (mu4e-autotask-test--should-secure-all mu4e-autotask-test--sent 'sign)
     (let ((children
            (seq-filter
-            #'mu4e-autotask-test--mml-child-p
-            (cdar mu4e-autotask-test--sent))))
+            #'mu4e-autotask-test--mml-child-p (cdar mu4e-autotask-test--sent))))
       (should (equal (mapcar #'car children) '(multipart)))
-      (should
-       (equal (cdr (assq 'type (cdar children))) "alternative")))))
+      (should (equal (cdr (assq 'type (cdar children))) "alternative")))))
 
 (defun mu4e-autotask-test--send-recording-mime ()
   "Stand-in for `message-send-and-exit': record the draft encoded as MIME."
@@ -3089,8 +2837,7 @@ This holds even when mm prefers another charset for the reply's text."
   (mu4e-autotask-test--with-rsvp
     (let ((mm-coding-system-priorities '(iso-2022-jp utf-8)))
       (mu4e-autotask-test--dispatch-rsvp
-       (mu4e-autotask-test--transformed-msg
-        "SUMMARY:Team meeting" "SUMMARY:会議")
+       (mu4e-autotask-test--transformed-msg "SUMMARY:Team meeting" "SUMMARY:会議")
        #'mu4e-autotask-test--choose-accept
        #'mu4e-autotask-test--send-recording-mime))
     (let ((case-fold-search nil))
@@ -3106,14 +2853,10 @@ This holds even when mm prefers another charset for the reply's text."
       (let ((handle (mm-dissect-buffer t t)))
         (unwind-protect
             (let ((calendar (nth 2 handle)))
-              (should
-               (equal
-                (mm-handle-media-type calendar) "text/calendar"))
+              (should (equal (mm-handle-media-type calendar) "text/calendar"))
               (should
                (string-search
-                "会議"
-                (decode-coding-string
-                 (mm-get-part calendar) 'utf-8))))
+                "会議" (decode-coding-string (mm-get-part calendar) 'utf-8))))
           (mm-destroy-parts handle))))))
 
 (ert-deftest mu4e-autotask-test-icalendar-no-stray-mime-buffers ()
@@ -3123,8 +2866,7 @@ This holds even when mm prefers another charset for the reply's text."
           (buffers-before (buffer-list)))
       (mu4e-autotask-test--dispatch-rsvp
        msg #'mu4e-autotask-test--choose-accept #'ignore)
-      (should-not
-       (mu4e-autotask-test--new-mm-buffers buffers-before)))))
+      (should-not (mu4e-autotask-test--new-mm-buffers buffers-before)))))
 
 ;;; Email template
 
@@ -3138,13 +2880,10 @@ This holds even when mm prefers another charset for the reply's text."
           :body "Body")))
     (should (equal (mu4e-autotask-email-template-context tmpl) "ctx"))
     (should (equal (mu4e-autotask-email-template-to tmpl) "a@b"))
-    (should
-     (equal (mu4e-autotask-email-template-subject tmpl) "Subj"))
+    (should (equal (mu4e-autotask-email-template-subject tmpl) "Subj"))
     (should (equal (mu4e-autotask-email-template-body tmpl) "Body"))))
 
-(ert-deftest
-    mu4e-autotask-test-email-template-string-slots-default-empty
-    ()
+(ert-deftest mu4e-autotask-test-email-template-string-slots-default-empty ()
   "Omitted string slots default to an empty string, matching `:type string'."
   (let ((tmpl (make-mu4e-autotask-email-template)))
     (should (equal (mu4e-autotask-email-template-context tmpl) ""))
@@ -3158,9 +2897,7 @@ This holds even when mm prefers another charset for the reply's text."
   "`mu4e-autotask-raw-message' returns the file at the message :path."
   (mu4e-autotask-test--with-message-file (file "Raw message body")
     (should
-     (equal
-      (mu4e-autotask-raw-message `(:path ,file))
-      "Raw message body"))))
+     (equal (mu4e-autotask-raw-message `(:path ,file)) "Raw message body"))))
 
 (ert-deftest mu4e-autotask-test-raw-message-preserves-bytes ()
   "`mu4e-autotask-raw-message' returns file bytes verbatim.
@@ -3168,8 +2905,7 @@ CRLF line endings and 8-bit bytes are preserved, unlike a decoding read which
 would strip CR and reinterpret high bytes."
   (let ((bytes (unibyte-string ?F ?r ?o ?m 13 10 13 10 ?x 255 13 10)))
     (mu4e-autotask-test--with-message-file (file bytes)
-      (should
-       (equal (mu4e-autotask-raw-message `(:path ,file)) bytes)))))
+      (should (equal (mu4e-autotask-raw-message `(:path ,file)) bytes)))))
 
 (ert-deftest mu4e-autotask-test-msg-content ()
   "Content accessors return the body of the matching MIME part."
@@ -3182,9 +2918,7 @@ would strip CR and reinterpret high bytes."
                                            "text/html"))
       (should (equal (mu4e-autotask-text-content) "plain text"))
       (should (equal (mu4e-autotask-html-content) "<p>html</p>"))
-      (should
-       (equal
-        (mu4e-autotask-msg-content "text/plain") "plain text")))))
+      (should (equal (mu4e-autotask-msg-content "text/plain") "plain text")))))
 
 (ert-deftest mu4e-autotask-test-msg-content-returns-bytes ()
   "Content accessors undo the transfer encoding but not the declared charset."
@@ -3192,9 +2926,7 @@ would strip CR and reinterpret high bytes."
     (mu4e-autotask-test--with-mime-parts (list
                                           (mu4e-autotask-test--part
                                            "Apmok=C4=97ti"
-                                           nil
-                                           'quoted-printable
-                                           "utf-8"))
+                                           nil 'quoted-printable "utf-8"))
       (let ((body (mu4e-autotask-text-content)))
         (should (equal body (encode-coding-string "Apmokėti" 'utf-8)))
         (should-not (multibyte-string-p body))))))
@@ -3222,8 +2954,7 @@ would strip CR and reinterpret high bytes."
         (should-error (mu4e-autotask-text-content))
         '(user-error "No text/plain part in this message"))))))
 
-(defmacro mu4e-autotask-test--with-message-file-at-point
-    (contents &rest body)
+(defmacro mu4e-autotask-test--with-message-file-at-point (contents &rest body)
   "Run BODY with the message at point stored in a file holding CONTENTS.
 The view lists no part for that message, so content accessors read the file."
   (declare (indent 1) (debug (form body)))
@@ -3261,9 +2992,7 @@ part for it, so the accessor reads the file."
    (equal
     (mu4e-autotask-test--crlf-file-text-content
      (concat
-      "Content-Type: text/plain; charset=us-ascii\n"
-      "\n"
-      "plain text\n"))
+      "Content-Type: text/plain; charset=us-ascii\n" "\n" "plain text\n"))
     "plain text\n")))
 
 (ert-deftest mu4e-autotask-test-msg-content-crlf-multipart ()
@@ -3290,9 +3019,7 @@ part for it, so the accessor reads the file."
   "Content accessors delete trailing CRs and turn other CRs into newlines."
   (mu4e-autotask-test--with-message-file-at-point
       (concat
-       "Content-Type: text/plain; charset=us-ascii\n"
-       "\n"
-       "plain\rtext\r\r\n")
+       "Content-Type: text/plain; charset=us-ascii\n" "\n" "plain\rtext\r\r\n")
     (should (equal (mu4e-autotask-text-content) "plain\ntext\n"))))
 
 (ert-deftest mu4e-autotask-test-msg-content-unsupported-encoding ()
@@ -3314,8 +3041,7 @@ part for it, so the accessor reads the file."
         (should-error (mu4e-autotask-text-content))
         (list
          'user-error
-         (concat
-          "Unsupported Content-Transfer-Encoding: " encoding)))))))
+         (concat "Unsupported Content-Transfer-Encoding: " encoding)))))))
 
 (ert-deftest mu4e-autotask-test-msg-content-encoding-letter-case ()
   "Content accessors accept each RFC 2045 transfer encoding in any letter case."
@@ -3353,9 +3079,7 @@ part for it, so the accessor reads the file."
       (should
        (equal
         (should-error (mu4e-autotask-text-content))
-        (list
-         'user-error
-         (concat "Unsupported Content-Type: " media-type)))))))
+        (list 'user-error (concat "Unsupported Content-Type: " media-type)))))))
 
 (defun mu4e-autotask-test--mixed-message (second-part)
   "Return a multipart/mixed message of a text/plain part and SECOND-PART.
@@ -3427,8 +3151,7 @@ SECOND-PART is the text of the second part, its header included."
 (ert-deftest mu4e-autotask-test-msg-content-p7m-attachment ()
   "Content accessors read a message with a .p7m attachment lacking `smime-type'.
 This holds also where file names ending in .p7m are typed as S/MIME."
-  (let ((mailcap-mime-extensions
-         '((".p7m" . "application/pkcs7-mime")))
+  (let ((mailcap-mime-extensions '((".p7m" . "application/pkcs7-mime")))
         (mailcap-mimetypes-parsed-p t))
     (mu4e-autotask-test--with-message-file-at-point
         (mu4e-autotask-test--mixed-message
@@ -3547,8 +3270,7 @@ A line in a body or in an attached message counts too."
                      "/usr/bin/tnef"
                    (apply original-executable-find command args))))
               ((symbol-function 'call-process-region)
-               (lambda (&rest _)
-                 (ert-fail "An archive decoder ran"))))
+               (lambda (&rest _) (ert-fail "An archive decoder ran"))))
       (mu4e-autotask-test--with-message-file-at-point
           (mu4e-autotask-test--mixed-message
            (concat
@@ -3566,8 +3288,7 @@ A line in a body or in an attached message counts too."
      (equal
       (mu4e-autotask-test--browse-html
        (list
-        (mu4e-autotask-test--part
-         "href=\"https://billing.example/plain\"")
+        (mu4e-autotask-test--part "href=\"https://billing.example/plain\"")
         (mu4e-autotask-test--part
          "<a href=\"https://billing.example/html\">Pay</a>"
          "text/html"))
@@ -3588,8 +3309,7 @@ No URL is opened or reported."
         (should
          (equal
           (should-error
-           (mu4e-autotask-browse-html-url-matching
-            "href=\"\\([^\"]+\\)\""))
+           (mu4e-autotask-browse-html-url-matching "href=\"\\([^\"]+\\)\""))
           mu4e-autotask-test--unsupported-encoding-error))
         (should (eq mu4e-autotask-test--browsed 'unset))
         (should-not reported)))))
@@ -3607,9 +3327,7 @@ No URL is opened or reported."
        "\\(href\\)=\"\\([^\"]+\\)\"" nil 2)
       (mu4e-autotask-test--opened "https://billing.example/pay")))))
 
-(ert-deftest
-    mu4e-autotask-test-browse-html-url-matching-undoes-soft-breaks
-    ()
+(ert-deftest mu4e-autotask-test-browse-html-url-matching-undoes-soft-breaks ()
   "Undo the quoted-printable soft line breaks of the HTML part."
   (mu4e-autotask-test--with-cleanup
     (should
@@ -3620,12 +3338,9 @@ No URL is opened or reported."
          "<a href=3D\"https://billing.example/in=\nvoice?id=3D7\">Pay</a>"
          "text/html" 'quoted-printable))
        "href=\"\\([^\"]+\\)\"")
-      (mu4e-autotask-test--opened
-       "https://billing.example/invoice?id=7")))))
+      (mu4e-autotask-test--opened "https://billing.example/invoice?id=7")))))
 
-(ert-deftest
-    mu4e-autotask-test-browse-html-url-matching-keeps-literal-equals
-    ()
+(ert-deftest mu4e-autotask-test-browse-html-url-matching-keeps-literal-equals ()
   "Keep a decoded `=' that precedes a hard line break in the captured URL.
 The HTML body is already transfer-decoded, so it has no quoted-printable soft
 line breaks left to undo."
@@ -3638,12 +3353,9 @@ line breaks left to undo."
          "<a href=3D\"https://billing.example/pay?a=3D\nb\">Pay</a>"
          "text/html" 'quoted-printable))
        "href=\"\\([^\"]+\\)\"")
-      (mu4e-autotask-test--opened
-       "https://billing.example/pay?a=b")))))
+      (mu4e-autotask-test--opened "https://billing.example/pay?a=b")))))
 
-(ert-deftest
-    mu4e-autotask-test-browse-html-url-matching-decodes-charset
-    ()
+(ert-deftest mu4e-autotask-test-browse-html-url-matching-decodes-charset ()
   "Match a non-ASCII REGEXP against the body decoded from its declared charset."
   (mu4e-autotask-test--with-cleanup
     (should
@@ -3655,9 +3367,7 @@ line breaks left to undo."
        "iso-8859-13")
       (mu4e-autotask-test--opened "https://billing.example/pay")))))
 
-(ert-deftest
-    mu4e-autotask-test-browse-html-url-matching-utf-8-fallback
-    ()
+(ert-deftest mu4e-autotask-test-browse-html-url-matching-utf-8-fallback ()
   "Decode as UTF-8 an HTML body whose charset is absent, us-ascii or unknown.
 A conflicting charset declared inside the HTML is ignored."
   (dolist (charset '(nil "us-ascii" "US_ASCII" "x-no-such-charset"))
@@ -3675,12 +3385,9 @@ A conflicting charset declared inside the HTML is ignored."
           charset))
         (cons
          charset
-         (mu4e-autotask-test--opened
-          "https://billing.example/pay")))))))
+         (mu4e-autotask-test--opened "https://billing.example/pay")))))))
 
-(ert-deftest
-    mu4e-autotask-test-browse-html-url-matching-decodes-char-refs
-    ()
+(ert-deftest mu4e-autotask-test-browse-html-url-matching-decodes-char-refs ()
   "Decode character references in the captured href of the HTML body."
   (mu4e-autotask-test--with-cleanup
     (should
@@ -3693,12 +3400,9 @@ A conflicting charset declared inside the HTML is ignored."
           "pdf\">Pay</a>")
          "text/html" 'quoted-printable))
        "href=\"\\([^\"]+\\)\"")
-      (mu4e-autotask-test--opened
-       "https://billing.example/pay?id=7&t=pdf")))))
+      (mu4e-autotask-test--opened "https://billing.example/pay?id=7&t=pdf")))))
 
-(ert-deftest
-    mu4e-autotask-test-browse-html-url-matching-charset-override
-    ()
+(ert-deftest mu4e-autotask-test-browse-html-url-matching-charset-override ()
   "Decode the HTML body's charset through `mm-charset-override-alist'."
   (let ((mm-charset-override-alist '((iso-8859-1 . windows-1252))))
     (mu4e-autotask-test--with-cleanup
@@ -3710,11 +3414,9 @@ A conflicting charset declared inside the HTML is ignored."
            "<a href=3D\"https://billing.example/pay\">Pay 5=80</a>"
            "text/html" 'quoted-printable "iso-8859-1"))
          "href=\"\\([^\"]+\\)\">Pay 5€<")
-        (mu4e-autotask-test--opened
-         "https://billing.example/pay"))))))
+        (mu4e-autotask-test--opened "https://billing.example/pay"))))))
 
-(ert-deftest
-    mu4e-autotask-test-browse-html-url-matching-regexp-sees-char-refs
+(ert-deftest mu4e-autotask-test-browse-html-url-matching-regexp-sees-char-refs
     ()
   "REGEXP matches the HTML source, character references and all."
   (mu4e-autotask-test--with-cleanup
@@ -3728,9 +3430,7 @@ A conflicting charset declared inside the HTML is ignored."
        "href=\"\\([^\"]+\\)\">Apmok&#279;ti<")
       (mu4e-autotask-test--opened "https://billing.example/pay")))))
 
-(ert-deftest
-    mu4e-autotask-test-browse-html-url-matching-saves-match-data
-    ()
+(ert-deftest mu4e-autotask-test-browse-html-url-matching-saves-match-data ()
   "Leave the caller's match data intact."
   (mu4e-autotask-test--with-cleanup
     (let ((subject "caller data"))
@@ -3746,24 +3446,22 @@ A conflicting charset declared inside the HTML is ignored."
   (mu4e-autotask-test--with-cleanup
     (should
      (equal
-      (mu4e-autotask-test--browse-html
-       (list (mu4e-autotask-test--part "<p>no link</p>" "text/html"))
-       "href=\"\\([^\"]+\\)\"" "payment link")
+      (mu4e-autotask-test--browse-html (list
+                                        (mu4e-autotask-test--part
+                                         "<p>no link</p>"
+                                         "text/html"))
+                                       "href=\"\\([^\"]+\\)\"" "payment link")
       '(nil unset "Could not find the payment link")))))
 
-(ert-deftest
-    mu4e-autotask-test-browse-html-url-matching-no-html-errors
-    ()
+(ert-deftest mu4e-autotask-test-browse-html-url-matching-no-html-errors ()
   "Signal a `user-error' and browse nothing when the message lacks text/html."
   (mu4e-autotask-test--with-cleanup
     (mu4e-autotask-test--with-mime-parts
         (list
-         (mu4e-autotask-test--part
-          "href=\"https://billing.example/plain\""))
+         (mu4e-autotask-test--part "href=\"https://billing.example/plain\""))
       (mu4e-autotask-test--with-browse-report
         (should-error
-         (mu4e-autotask-browse-html-url-matching
-          "href=\"\\([^\"]+\\)\"")
+         (mu4e-autotask-browse-html-url-matching "href=\"\\([^\"]+\\)\"")
          :type 'user-error)
         (should (eq mu4e-autotask-test--browsed 'unset))
         (should (null reported))))))
@@ -3780,8 +3478,7 @@ It also reports the visited URL with an \"Opening <url>\" message."
     (should (equal mu4e-autotask-test--browsed "https://a.b/p"))
     (should (equal reported "Opening https://a.b/p"))))
 
-(ert-deftest mu4e-autotask-test-browse-url-matching-strips-soft-breaks
-    ()
+(ert-deftest mu4e-autotask-test-browse-url-matching-strips-soft-breaks ()
   "`mu4e-autotask-browse-url-matching' strips quoted-printable soft line breaks.
 A trailing = before a CRLF or LF is removed from the matched URL, repairing a
 fold that REGEXP already spanned because its URL character class (here `[^>]')
@@ -3791,19 +3488,14 @@ admits the newline."
                #'mu4e-autotask-test--record-browse))
       (mu4e-autotask-browse-url-matching
        "href=\\(https://[^>]+\\)>" "href=https://c.gle/AA=\r\nBB>")
-      (should
-       (equal mu4e-autotask-test--browsed "https://c.gle/AABB")))))
+      (should (equal mu4e-autotask-test--browsed "https://c.gle/AABB")))))
 
-(ert-deftest
-    mu4e-autotask-test-browse-url-matching-strips-url-whitespace
-    ()
+(ert-deftest mu4e-autotask-test-browse-url-matching-strips-url-whitespace ()
   "A raw tab, and tab, CR and LF from references, are removed after decoding."
   (mu4e-autotask-test--should-browse-whole
    "https://x/a&#10;b&#13;c&#9;d&#xA;e\tf" "https://x/abcdef"))
 
-(ert-deftest
-    mu4e-autotask-test-browse-url-matching-bare-fold-splitting-amp
-    ()
+(ert-deftest mu4e-autotask-test-browse-url-matching-bare-fold-splitting-amp ()
   "A bare CR/LF that splits a reference is removed before decoding."
   (mu4e-autotask-test--with-browse-report
     (mu4e-autotask-browse-url-matching
@@ -3811,16 +3503,13 @@ admits the newline."
     (should (equal mu4e-autotask-test--browsed "https://x/a&b"))
     (should (equal reported "Opening https://x/a&b"))))
 
-(ert-deftest
-    mu4e-autotask-test-browse-url-matching-raw-tab-splitting-amp
-    ()
+(ert-deftest mu4e-autotask-test-browse-url-matching-raw-tab-splitting-amp ()
   "A raw tab that splits a reference is removed only after decoding.
 So, as in a browser, the reference stays undecoded."
   (mu4e-autotask-test--should-browse-whole
    "https://x/a&am\tp;b" "https://x/a&amp;b"))
 
-(ert-deftest mu4e-autotask-test-browse-url-matching-decodes-char-refs
-    ()
+(ert-deftest mu4e-autotask-test-browse-url-matching-decodes-char-refs ()
   "`mu4e-autotask-browse-url-matching' decodes character references in the URL.
 Numeric references in decimal and both hex cases, the five named ones, and the
 uppercase forms of four of them."
@@ -3830,48 +3519,35 @@ uppercase forms of four of them."
     "&AMP;&LT;&GT;&QUOT;")
    "https://x/a&b=c=d==<>\"'&<>\""))
 
-(ert-deftest
-    mu4e-autotask-test-browse-url-matching-char-refs-single-pass
-    ()
+(ert-deftest mu4e-autotask-test-browse-url-matching-char-refs-single-pass ()
   "Each reference is decoded once, so a decoded `&' starts no new reference."
-  (mu4e-autotask-test--should-browse-whole
-   "&#38;amp;&amp;#61;" "&amp;&#61;"))
+  (mu4e-autotask-test--should-browse-whole "&#38;amp;&amp;#61;" "&amp;&#61;"))
 
-(ert-deftest mu4e-autotask-test-browse-url-matching-char-refs-verbatim
-    ()
+(ert-deftest mu4e-autotask-test-browse-url-matching-char-refs-verbatim ()
   "A decoded letter keeps its case and a decoded `\\' is no escape."
   (mu4e-autotask-test--should-browse-whole "&#X6A;&#92;" "j\\"))
 
-(ert-deftest
-    mu4e-autotask-test-browse-url-matching-invalid-code-points
-    ()
+(ert-deftest mu4e-autotask-test-browse-url-matching-invalid-code-points ()
   "A reference to an invalid code point becomes U+FFFD, as in HTML.
 The 20-digit one is beyond `max-char', so it would otherwise signal."
   (mu4e-autotask-test--should-browse-whole
    "&#0;&#xD800;&#xDFFF;&#x110000;&#99999999999999999999;"
    (make-string 5 #xFFFD)))
 
-(ert-deftest
-    mu4e-autotask-test-browse-url-matching-valid-edge-code-points
-    ()
+(ert-deftest mu4e-autotask-test-browse-url-matching-valid-edge-code-points ()
   "References to the valid code points next to the invalid ranges decode."
   (mu4e-autotask-test--should-browse-whole
-   "&#1;&#xD7FF;&#xE000;&#x10FFFF;"
-   (string 1 #xD7FF #xE000 #x10FFFF)))
+   "&#1;&#xD7FF;&#xE000;&#x10FFFF;" (string 1 #xD7FF #xE000 #x10FFFF)))
 
-(ert-deftest mu4e-autotask-test-browse-url-matching-leaves-other-refs
-    ()
+(ert-deftest mu4e-autotask-test-browse-url-matching-leaves-other-refs ()
   "Other names, other letter cases and references without `;' stay intact."
   (mu4e-autotask-test--should-browse-whole
    "&Amp;&APOS;&Lt;&nbsp;&#x;&#61b&#x3D&amp&#61"
    "&Amp;&APOS;&Lt;&nbsp;&#x;&#61b&#x3D&amp&#61"))
 
-(ert-deftest
-    mu4e-autotask-test-browse-url-matching-c1-code-points-kept
-    ()
+(ert-deftest mu4e-autotask-test-browse-url-matching-c1-code-points-kept ()
   "A reference to U+0080-U+009F is never remapped to Windows-1252."
-  (mu4e-autotask-test--should-browse-whole
-   "&#x80;&#159;" (string #x80 #x9F)))
+  (mu4e-autotask-test--should-browse-whole "&#x80;&#159;" (string #x80 #x9F)))
 
 (ert-deftest mu4e-autotask-test-browse-url-matching-group-0 ()
   "`mu4e-autotask-browse-url-matching' honors an explicit GROUP of 0."
@@ -3896,33 +3572,25 @@ The miss message names the DESCRIPTION."
     (should (eq mu4e-autotask-test--browsed 'unset))
     (should (equal reported "Could not find the Example link"))))
 
-(ert-deftest
-    mu4e-autotask-test-browse-url-matching-no-match-default-description
+(ert-deftest mu4e-autotask-test-browse-url-matching-no-match-default-description
     ()
   "With DESCRIPTION omitted, a miss message uses the \"URL\" default."
   (mu4e-autotask-test--with-browse-report
     (should
-     (null
-      (mu4e-autotask-browse-url-matching
-       "https://[^ ]+" "no url here")))
+     (null (mu4e-autotask-browse-url-matching "https://[^ ]+" "no url here")))
     (should (eq mu4e-autotask-test--browsed 'unset))
     (should (equal reported "Could not find the URL"))))
 
-(ert-deftest
-    mu4e-autotask-test-browse-url-matching-strips-soft-breaks-lf
-    ()
+(ert-deftest mu4e-autotask-test-browse-url-matching-strips-soft-breaks-lf ()
   "A bare-LF quoted-printable soft break (=\\n, no CR) is removed from the URL."
   (let ((mu4e-autotask-test--browsed 'unset))
     (cl-letf (((symbol-function 'browse-url)
                #'mu4e-autotask-test--record-browse))
       (mu4e-autotask-browse-url-matching
        "href=\\(https://[^>]+\\)>" "href=https://c.gle/AA=\nBB>")
-      (should
-       (equal mu4e-autotask-test--browsed "https://c.gle/AABB")))))
+      (should (equal mu4e-autotask-test--browsed "https://c.gle/AABB")))))
 
-(ert-deftest
-    mu4e-autotask-test-browse-url-matching-strips-bare-newline
-    ()
+(ert-deftest mu4e-autotask-test-browse-url-matching-strips-bare-newline ()
   "A bare CR/LF (no preceding =) in the captured URL is removed, not browsed."
   (let ((mu4e-autotask-test--browsed 'unset))
     (cl-letf (((symbol-function 'browse-url)
@@ -3931,9 +3599,7 @@ The miss message names the DESCRIPTION."
        "href=\\(https://[^>]+\\)>" "href=https://a.b/x\r\ny>")
       (should (equal mu4e-autotask-test--browsed "https://a.b/xy")))))
 
-(ert-deftest
-    mu4e-autotask-test-browse-url-matching-soft-break-splitting-amp
-    ()
+(ert-deftest mu4e-autotask-test-browse-url-matching-soft-break-splitting-amp ()
   "Soft-break stripping runs before `&amp;' decoding.
 A soft break that splits the `&amp;' entity is repaired first, so the entity
 then decodes to a single `&'."
@@ -3944,8 +3610,7 @@ then decodes to a single `&'."
        "href=\\(https://[^>]+\\)>" "href=https://x/a&am=\r\np;b>")
       (should (equal mu4e-autotask-test--browsed "https://x/a&b")))))
 
-(ert-deftest mu4e-autotask-test-browse-url-matching-keeps-qp-escapes
-    ()
+(ert-deftest mu4e-autotask-test-browse-url-matching-keeps-qp-escapes ()
   "Quoted-printable escapes other than soft line breaks stay undecoded."
   (mu4e-autotask-test--should-browse-whole
    "https://x/?a=3Db" "https://x/?a=3Db"))
@@ -3955,15 +3620,11 @@ then decodes to a single `&'."
 `browse-url' is not called and the function returns nil rather than visiting an
 empty URL."
   (mu4e-autotask-test--with-browse-report
-    (should
-     (null
-      (mu4e-autotask-browse-url-matching "x\\(y*\\)" "x" "thing")))
+    (should (null (mu4e-autotask-browse-url-matching "x\\(y*\\)" "x" "thing")))
     (should (eq mu4e-autotask-test--browsed 'unset))
     (should (equal reported "Could not find the thing"))))
 
-(ert-deftest
-    mu4e-autotask-test-browse-url-matching-capture-cleaned-away
-    ()
+(ert-deftest mu4e-autotask-test-browse-url-matching-capture-cleaned-away ()
   "A capture that the cleanup empties takes the miss path."
   (mu4e-autotask-test--with-browse-report
     (should
@@ -3973,15 +3634,12 @@ empty URL."
     (should (eq mu4e-autotask-test--browsed 'unset))
     (should (equal reported "Could not find the thing"))))
 
-(ert-deftest
-    mu4e-autotask-test-browse-url-matching-nonparticipating-group
-    ()
+(ert-deftest mu4e-autotask-test-browse-url-matching-nonparticipating-group ()
   "A REGEXP match whose capture group did not participate takes the miss path.
 The nil capture must not crash; it falls through to the miss branch."
   (mu4e-autotask-test--with-browse-report
     (should
-     (null
-      (mu4e-autotask-browse-url-matching "a\\(b\\)?c" "ac" "thing")))
+     (null (mu4e-autotask-browse-url-matching "a\\(b\\)?c" "ac" "thing")))
     (should (eq mu4e-autotask-test--browsed 'unset))
     (should (equal reported "Could not find the thing"))))
 
@@ -4006,26 +3664,25 @@ MESSAGE is the ASCII text of a message file, matched against REGEXP."
   (mu4e-autotask-test--with-message-file (file message)
     (mu4e-autotask-when-body-matches `(:path ,file) regexp #'always)))
 
-(defun mu4e-autotask-test--text-plain-message
-    (encoding body &optional charset)
+(defun mu4e-autotask-test--text-plain-message (encoding body &optional charset)
   "Return a single-part text/plain message with BODY in ENCODING, a symbol.
 Omit the Content-Transfer-Encoding header when ENCODING is nil.  The part
 declares CHARSET, us-ascii if nil."
   (concat
    "MIME-Version: 1.0\n"
-   (format "Content-Type: text/plain; charset=%s\n"
-           (or charset "us-ascii"))
+   (format "Content-Type: text/plain; charset=%s\n" (or charset "us-ascii"))
    (if encoding
        (format "Content-Transfer-Encoding: %s\n" encoding)
      "")
-   "\n" body))
+   "\n"
+   body))
 
 (ert-deftest mu4e-autotask-test-when-body-matches-runs-action ()
   "`mu4e-autotask-when-body-matches' calls ACTION with MSG on a body match.
 It returns ACTION's value."
   (let ((seen 'unset))
-    (mu4e-autotask-test--with-message-file
-        (file "Payment site: epaslaugos.lt\n")
+    (mu4e-autotask-test--with-message-file (file
+                                            "Payment site: epaslaugos.lt\n")
       (let ((msg `(:path ,file)))
         (should
          (eq
@@ -4042,8 +3699,8 @@ It returns ACTION's value."
 On no match it returns nil and never calls ACTION."
   (let ((called nil)
         (reported nil))
-    (mu4e-autotask-test--with-message-file
-        (file "Payment site: somewhere.else\n")
+    (mu4e-autotask-test--with-message-file (file
+                                            "Payment site: somewhere.else\n")
       (cl-letf (((symbol-function 'message)
                  (lambda (fmt &rest args)
                    (setq reported (apply #'format fmt args)))))
@@ -4055,16 +3712,12 @@ On no match it returns nil and never calls ACTION."
            (lambda (_m) (setq called t))
            "Not for epaslaugos.lt; nothing to do")))
         (should-not called)
-        (should
-         (equal reported "Not for epaslaugos.lt; nothing to do"))))))
+        (should (equal reported "Not for epaslaugos.lt; nothing to do"))))))
 
-(ert-deftest
-    mu4e-autotask-test-when-body-matches-silent-without-skip-message
-    ()
+(ert-deftest mu4e-autotask-test-when-body-matches-silent-without-skip-message ()
   "Stay silent on no match when SKIP-MESSAGE is nil."
   (let ((messaged nil))
-    (mu4e-autotask-test--with-message-file (file
-                                            "nothing relevant here\n")
+    (mu4e-autotask-test--with-message-file (file "nothing relevant here\n")
       (cl-letf (((symbol-function 'message)
                  (lambda (&rest _) (setq messaged t))))
         (should
@@ -4073,8 +3726,7 @@ On no match it returns nil and never calls ACTION."
            `(:path ,file) "epaslaugos\\.lt" #'ignore)))
         (should-not messaged)))))
 
-(ert-deftest
-    mu4e-autotask-test-when-body-matches-silent-on-malformed-encoding
+(ert-deftest mu4e-autotask-test-when-body-matches-silent-on-malformed-encoding
     ()
   "Stay silent on no match when a part's body or header is malformed.
 The body is malformed quoted-printable, the header a malformed encoded word."
@@ -4089,25 +3741,22 @@ The body is malformed quoted-printable, the header a malformed encoded word."
                  'quoted-printable "a = b\n")
                 (concat
                  "Content-Description: =?us-ascii?Q?a=ZZ?=\n"
-                 (mu4e-autotask-test--text-plain-message
-                  nil "Deployed.\n"))))
+                 (mu4e-autotask-test--text-plain-message nil "Deployed.\n"))))
         (should-not
-         (mu4e-autotask-test--body-matches-p
-          message "env=production"))))
+         (mu4e-autotask-test--body-matches-p message "env=production"))))
     (should-not displayed)))
 
 (ert-deftest mu4e-autotask-test-when-body-matches-matches-headers ()
   "`mu4e-autotask-when-body-matches' matches the whole raw message, headers too.
 A marker present only in a header still fires ACTION."
   (let ((fired nil))
-    (mu4e-autotask-test--with-message-file
-        (file
-         (concat
-          "From: alerts@example.com\n"
-          "X-Environment: env=production\n"
-          "Subject: alert\n"
-          "\n"
-          "Body has no marker here.\n"))
+    (mu4e-autotask-test--with-message-file (file
+                                            (concat
+                                             "From: alerts@example.com\n"
+                                             "X-Environment: env=production\n"
+                                             "Subject: alert\n"
+                                             "\n"
+                                             "Body has no marker here.\n"))
       (should
        (eq
         (mu4e-autotask-when-body-matches
@@ -4123,14 +3772,11 @@ A marker present only in a header still fires ACTION."
 A case-mismatched marker does not fire ACTION under `case-fold-search'."
   (let ((called nil)
         (case-fold-search t))
-    (mu4e-autotask-test--with-message-file
-        (file "Marker: ENV=PRODUCTION\n")
+    (mu4e-autotask-test--with-message-file (file "Marker: ENV=PRODUCTION\n")
       (should
        (null
         (mu4e-autotask-when-body-matches
-         `(:path ,file)
-         "env=production"
-         (lambda (_m) (setq called t)))))
+         `(:path ,file) "env=production" (lambda (_m) (setq called t)))))
       (should-not called))))
 
 (ert-deftest mu4e-autotask-test-when-body-matches-quoted-printable ()
@@ -4146,9 +3792,7 @@ A case-mismatched marker does not fire ACTION under `case-fold-search'."
   (should
    (mu4e-autotask-test--body-matches-p
     (mu4e-autotask-test--text-plain-message
-     'base64
-     (concat
-      (base64-encode-string "Deployed to env=production.") "\n"))
+     'base64 (concat (base64-encode-string "Deployed to env=production.") "\n"))
     "env=production")))
 
 (defconst mu4e-autotask-test--nested-html-message
@@ -4175,9 +3819,7 @@ That part is quoted-printable, so the raw message does not hold the marker.")
    (mu4e-autotask-test--body-matches-p
     mu4e-autotask-test--nested-html-message "env=production")))
 
-(ert-deftest
-    mu4e-autotask-test-when-body-matches-no-stray-mime-buffers
-    ()
+(ert-deftest mu4e-autotask-test-when-body-matches-no-stray-mime-buffers ()
   "Matching transfer-decoded parts destroys the MIME part buffers it made."
   (let ((buffers-before (buffer-list)))
     (should
@@ -4204,46 +3846,36 @@ That part is quoted-printable, so the raw message does not hold the marker.")
 (ert-deftest mu4e-autotask-test-when-body-matches-unreadable-parts ()
   "Signal a `user-error' when the raw match misses and parts are unsupported.
 A raw match runs ACTION without reading the parts."
-  (let
-      ((message
-        (concat
-         "MIME-Version: 1.0\n"
-         "Content-Type: application/pkcs7-mime; smime-type=signed-data\n"
-         "Content-Transfer-Encoding: base64\n"
-         "\n"
-         "AAAA\n")))
+  (let ((message
+         (concat
+          "MIME-Version: 1.0\n"
+          "Content-Type: application/pkcs7-mime; smime-type=signed-data\n"
+          "Content-Transfer-Encoding: base64\n"
+          "\n"
+          "AAAA\n")))
     (should
-     (mu4e-autotask-test--body-matches-p
-      message "smime-type=signed-data"))
+     (mu4e-autotask-test--body-matches-p message "smime-type=signed-data"))
     (should
      (equal
       (should-error
        (mu4e-autotask-test--body-matches-p message "env=production"))
-      '(user-error
-        "Unsupported Content-Type: application/pkcs7-mime")))))
+      '(user-error "Unsupported Content-Type: application/pkcs7-mime")))))
 
 (ert-deftest mu4e-autotask-test-when-body-matches-decoded-non-ascii ()
   "Match a non-ASCII marker in a text part decoded from its charset."
   (pcase-dolist (`(,encoding ,body ,charset ,regexp)
                  `((quoted-printable
-                    "Aplinka: produkcij=E0\n"
-                    "iso-8859-13"
-                    "produkcij\u0105")
+                    "Aplinka: produkcij=E0\n" "iso-8859-13" "produkcij\u0105")
                    (nil
                     ,(encode-coding-string
-                      "\u672c\u756a\u74b0\u5883\u3067\u3059\n"
-                      'iso-2022-jp)
+                      "\u672c\u756a\u74b0\u5883\u3067\u3059\n" 'iso-2022-jp)
                     "iso-2022-jp" "\u74b0\u5883")
-                   (base64
-                    "lVyOpoLFgrc=\n" "shift_jis" "\u8868\u793a")))
+                   (base64 "lVyOpoLFgrc=\n" "shift_jis" "\u8868\u793a")))
     (should
      (mu4e-autotask-test--body-matches-p
-      (mu4e-autotask-test--text-plain-message encoding body charset)
-      regexp))))
+      (mu4e-autotask-test--text-plain-message encoding body charset) regexp))))
 
-(ert-deftest
-    mu4e-autotask-test-when-body-matches-crlf-identity-encodings
-    ()
+(ert-deftest mu4e-autotask-test-when-body-matches-crlf-identity-encodings ()
   "Match a line-end anchored marker in an identity-encoded part of a CRLF file."
   (dolist (encoding '(nil 7bit 8bit binary))
     (should
@@ -4254,8 +3886,7 @@ A raw match runs ACTION without reading the parts."
         encoding "Environment: production\n"))
       "^Environment: production$"))))
 
-(ert-deftest mu4e-autotask-test-when-body-matches-skips-non-text-parts
-    ()
+(ert-deftest mu4e-autotask-test-when-body-matches-skips-non-text-parts ()
   "Do not match a marker that only a decoded non-text part contains."
   (should-not
    (mu4e-autotask-test--body-matches-p
@@ -4276,9 +3907,7 @@ A raw match runs ACTION without reading the parts."
      "--b--\n")
     "env=production")))
 
-(ert-deftest
-    mu4e-autotask-test-when-body-matches-decoded-case-sensitive
-    ()
+(ert-deftest mu4e-autotask-test-when-body-matches-decoded-case-sensitive ()
   "Match a transfer-decoded part case-sensitively, ignoring folding."
   (let ((case-fold-search t))
     (should-not
@@ -4289,34 +3918,32 @@ A raw match runs ACTION without reading the parts."
 
 (ert-deftest mu4e-autotask-test-dissection-keeps-view-content-ids ()
   "Reading a message's parts keeps an open view's inline images resolvable."
-  (let*
-      ((mm-content-id-alist nil)
-       (message
-        (concat
-         "MIME-Version: 1.0\n"
-         "Content-Type: multipart/related; boundary=\"b\"\n"
-         "\n"
-         "--b\n"
-         "Content-Type: text/html; charset=us-ascii\n"
-         "\n"
-         "<p>Deployed.</p><img src=\"cid:logo@example\" alt=\"logo\">\n"
-         "--b\n"
-         "Content-Type: image/png\n"
-         "Content-ID: <logo@example>\n"
-         "Content-Transfer-Encoding: base64\n"
-         "\n"
-         "iVBORw0KGgo=\n"
-         "--b--\n"))
-       (view-handles
-        (with-temp-buffer
-          (insert message)
-          (mm-dissect-buffer t))))
+  (let* ((mm-content-id-alist nil)
+         (message
+          (concat
+           "MIME-Version: 1.0\n"
+           "Content-Type: multipart/related; boundary=\"b\"\n"
+           "\n"
+           "--b\n"
+           "Content-Type: text/html; charset=us-ascii\n"
+           "\n"
+           "<p>Deployed.</p><img src=\"cid:logo@example\" alt=\"logo\">\n"
+           "--b\n"
+           "Content-Type: image/png\n"
+           "Content-ID: <logo@example>\n"
+           "Content-Transfer-Encoding: base64\n"
+           "\n"
+           "iVBORw0KGgo=\n"
+           "--b--\n"))
+         (view-handles
+          (with-temp-buffer
+            (insert message)
+            (mm-dissect-buffer t))))
     (unwind-protect
         (let ((view-image (mm-get-content-id "logo@example")))
           (should (buffer-live-p (mm-handle-buffer view-image)))
           (should-not
-           (mu4e-autotask-test--body-matches-p
-            message "env=production"))
+           (mu4e-autotask-test--body-matches-p message "env=production"))
           (should (eq (mm-get-content-id "logo@example") view-image)))
       (mm-destroy-parts view-handles))))
 
@@ -4330,46 +3957,37 @@ A raw match runs ACTION without reading the parts."
                                           :attachment-like t))
     (should
      (equal
-      (mu4e-autotask-csv-part)
-      '(:filename "data.csv" :attachment-like t)))))
+      (mu4e-autotask-csv-part) '(:filename "data.csv" :attachment-like t)))))
 
 (ert-deftest mu4e-autotask-test-csv-part-missing-errors ()
   "`mu4e-autotask-csv-part' signals a `user-error' when none is present."
-  (mu4e-autotask-test--with-mime-parts '((:filename
-                                          "a.txt"
-                                          :attachment-like t))
+  (mu4e-autotask-test--with-mime-parts '((:filename "a.txt" :attachment-like t))
     (should-error (mu4e-autotask-csv-part) :type 'user-error)))
 
 (ert-deftest mu4e-autotask-test-pdf-part ()
   "`mu4e-autotask-pdf-part' returns the first .pdf part or nil."
-  (mu4e-autotask-test--with-mime-parts '((:filename
-                                          "a.txt"
-                                          :attachment-like t)
-                                         (:filename
-                                          "b.pdf"
-                                          :attachment-like t))
+  (mu4e-autotask-test--with-mime-parts '((:filename "a.txt" :attachment-like t)
+                                         (:filename "b.pdf" :attachment-like t))
     (should
-     (equal
-      (mu4e-autotask-pdf-part)
-      '(:filename "b.pdf" :attachment-like t))))
-  (mu4e-autotask-test--with-mime-parts '((:filename
-                                          "a.txt"
-                                          :attachment-like t))
+     (equal (mu4e-autotask-pdf-part) '(:filename "b.pdf" :attachment-like t))))
+  (mu4e-autotask-test--with-mime-parts '((:filename "a.txt" :attachment-like t))
     (should-not (mu4e-autotask-pdf-part))))
 
 (ert-deftest mu4e-autotask-test-view-helpers-multipart-part ()
   "View helpers accept a listed multipart part, which has no encoding."
   (mu4e-autotask-test--with-cleanup
-    (mu4e-autotask-test--with-mime-parts
-        (list
-         (mu4e-autotask-test--multipart-part)
-         (mu4e-autotask-test--part "<p>html</p>" "text/html")
-         '(:filename "b.pdf" :attachment-like t))
+    (mu4e-autotask-test--with-mime-parts (list
+                                          (mu4e-autotask-test--multipart-part)
+                                          (mu4e-autotask-test--part
+                                           "<p>html</p>"
+                                           "text/html")
+                                          '(:filename
+                                            "b.pdf"
+                                            :attachment-like t))
       (should (equal (mu4e-autotask-html-content) "<p>html</p>"))
       (should
        (equal
-        (mu4e-autotask-pdf-part)
-        '(:filename "b.pdf" :attachment-like t))))))
+        (mu4e-autotask-pdf-part) '(:filename "b.pdf" :attachment-like t))))))
 
 (ert-deftest mu4e-autotask-test-view-helpers-unlisted-part ()
   "View helpers refuse an unlisted part in an unsupported encoding.
@@ -4378,9 +3996,8 @@ is found only in Gnus's dissection of the message.  An inline attached message
 merges its dissection with the outer message's."
   (mu4e-autotask-test--with-cleanup
     (let* ((root
-            (mu4e-autotask-test--part
-             "<a href=\"https://a.example/\">a</a>"
-             "text/html"))
+            (mu4e-autotask-test--part "<a href=\"https://a.example/\">a</a>"
+                                      "text/html"))
            (related
             (list
              "multipart/related" (plist-get root :handle)
@@ -4407,9 +4024,7 @@ merges its dissection with the outer message's."
                            "href=\"\\([^\"]+\\)\""))
                         (lambda ()
                           (mu4e-autotask-for-each-attachment
-                           (lambda
-                             (&rest _)
-                             (ert-fail "FN was called"))))))
+                           (lambda (&rest _) (ert-fail "FN was called"))))))
                 (should
                  (equal
                   (should-error (funcall call))
@@ -4436,8 +4051,7 @@ is refused without being decoded."
           (decoded nil))
       (unwind-protect
           ;; Gnus catches errors in the decoder, so record its call.
-          (let ((mm-uu-decode-function
-                 (lambda (&rest _) (setq decoded t))))
+          (let ((mm-uu-decode-function (lambda (&rest _) (setq decoded t))))
             (dolist (attached
                      (list
                       (mu4e-autotask-test--attachment
@@ -4452,30 +4066,25 @@ is refused without being decoded."
                        (mu4e-autotask-test--unsupported-encoding-part
                         "message/rfc822")
                        dir)))
-              (mu4e-autotask-test--with-mime-parts
-                  (list
-                   (mu4e-autotask-test--part "<p>html</p>"
-                                             "text/html")
-                   attached)
+              (mu4e-autotask-test--with-mime-parts (list
+                                                    (mu4e-autotask-test--part
+                                                     "<p>html</p>"
+                                                     "text/html")
+                                                    attached)
                 (dolist (call
                          (list
                           #'mu4e-autotask-html-content
                           (lambda ()
                             (mu4e-autotask-for-each-attachment
-                             (lambda
-                               (&rest _)
-                               (ert-fail "FN was called"))))
-                          (lambda ()
-                            (mu4e-autotask-save-part-file attached))))
+                             (lambda (&rest _) (ert-fail "FN was called"))))
+                          (lambda () (mu4e-autotask-save-part-file attached))))
                   (should
                    (equal
                     (should-error (funcall call))
                     mu4e-autotask-test--unsupported-encoding-error)))))
             (should-not decoded)
             (should-not
-             (directory-files
-              dir
-              nil directory-files-no-dot-files-regexp)))
+             (directory-files dir nil directory-files-no-dot-files-regexp)))
         (delete-directory dir t)))))
 
 (ert-deftest mu4e-autotask-test-view-helpers-attached-smime-message ()
@@ -4487,12 +4096,11 @@ of the view."
         (list
          (mu4e-autotask-test--part "<p>html</p>" "text/html")
          (mu4e-autotask-test--attachment
-          (mu4e-autotask-test--part
-           (concat
-            "Content-Type: application/pkcs7-mime\n"
-            "Content-Transfer-Encoding: base64\n\n"
-            "AAAA\n")
-           "message/rfc822")
+          (mu4e-autotask-test--part (concat
+                                     "Content-Type: application/pkcs7-mime\n"
+                                     "Content-Transfer-Encoding: base64\n\n"
+                                     "AAAA\n")
+                                    "message/rfc822")
           "/tmp"))
       (should (equal (mu4e-autotask-html-content) "<p>html</p>")))))
 
@@ -4529,12 +4137,9 @@ the view does not show it inline."
      "Content-Type: application/octet-stream\n"
      "Content-Transfer-Encoding: x-uuencode\n\n"
      "begin 644 x\n`\nend\n"))
-   (lambda ()
-     (should (equal (mu4e-autotask-text-content) "plain text")))))
+   (lambda () (should (equal (mu4e-autotask-text-content) "plain text")))))
 
-(ert-deftest
-    mu4e-autotask-test-attached-message-quoted-printable-lines
-    ()
+(ert-deftest mu4e-autotask-test-attached-message-quoted-printable-lines ()
   "An attached message's lines are read as stored in the view and the file.
 As stored, its quoted-printable line declares an encoding RFC 2045 lacks."
   (mu4e-autotask-test--on-both-paths
@@ -4547,8 +4152,7 @@ As stored, its quoted-printable line declares an encoding RFC 2045 lacks."
      (should
       (equal
        (should-error (mu4e-autotask-text-content))
-       '(user-error
-         "Unsupported Content-Transfer-Encoding: base364"))))))
+       '(user-error "Unsupported Content-Transfer-Encoding: base364"))))))
 
 (ert-deftest mu4e-autotask-test-view-helpers-no-listed-part ()
   "View helpers ignore Gnus's dissection when mu4e lists no part.
@@ -4625,8 +4229,7 @@ saved to TARGET-DIR."
          (mu4e-autotask-test--handle "Content-Type: image/jpeg\n"
                                      "message/external-body")))
     (setcdr
-     (mm-handle-type handle)
-     `((access-type . "local-file") (name . ,file)))
+     (mm-handle-type handle) `((access-type . "local-file") (name . ,file)))
     (list
      :target-dir target-dir
      :filename (file-name-nondirectory file)
@@ -4642,8 +4245,7 @@ so the whole message is refused before any attachment is visited."
           (dir (make-temp-file "mu4e-autotask-test" t)))
       (unwind-protect
           (let* ((file (expand-file-name "referenced.jpg" source))
-                 (part
-                  (mu4e-autotask-test--external-body-part file dir)))
+                 (part (mu4e-autotask-test--external-body-part file dir)))
             (write-region "jpg" nil file nil 'silent)
             (mu4e-autotask-test--with-mime-parts
                 (list
@@ -4661,17 +4263,15 @@ so the whole message is refused before any attachment is visited."
                         #'mu4e-autotask-download-all-jpgs
                         #'mu4e-autotask-csv-part
                         #'mu4e-autotask-pdf-part
-                        (lambda ()
-                          (mu4e-autotask-save-part-file part))))
+                        (lambda () (mu4e-autotask-save-part-file part))))
                 (should
                  (equal
                   (should-error (funcall call))
                   '(user-error
                     "Unsupported Content-Type: message/external-body")))
                 (should-not
-                 (directory-files
-                  dir
-                  nil directory-files-no-dot-files-regexp)))))
+                 (directory-files dir
+                                  nil directory-files-no-dot-files-regexp)))))
         (delete-directory source t)
         (delete-directory dir t)))))
 
@@ -4706,11 +4306,7 @@ so the whole message is refused before any attachment is visited."
       (should
        (equal
         (mu4e-autotask-test--saved-attachments
-         `((:target-dir
-            "/tmp"
-            :filename "a.txt"
-            :handle ,h1
-            :attachment-like t)
+         `((:target-dir "/tmp" :filename "a.txt" :handle ,h1 :attachment-like t)
            (:target-dir
             "/tmp"
             :filename "b.jpg"
@@ -4719,8 +4315,7 @@ so the whole message is refused before any attachment is visited."
         `((,h1 . ,(mu4e-join-paths "/tmp" "a.txt"))
           (,h2 . ,(mu4e-join-paths "/tmp" "b.jpg"))))))))
 
-(ert-deftest mu4e-autotask-test-for-each-attachment-skips-body-parts
-    ()
+(ert-deftest mu4e-autotask-test-for-each-attachment-skips-body-parts ()
   "`mu4e-autotask-for-each-attachment' skips non-attachment body parts.
 mu4e marks inline body parts with a nil `:attachment-like' and invents a
 filename for them; FN must not be called for those."
@@ -4789,17 +4384,14 @@ part has a transfer encoding that RFC 2045 does not define."
                    #'mu4e-autotask-test--record-save)
                   ((symbol-function 'mu4e-autotask--open-file)
                    (lambda (path) (push path opened)))
-                  ((symbol-function
-                    'mu4e-autotask--delete-file-after-delay)
+                  ((symbol-function 'mu4e-autotask--delete-file-after-delay)
                    (lambda (path _delay) (push path deleted))))
           (mu4e-autotask-open-all-attachments ".pdf")))
       (should
        (equal
-        mu4e-autotask-test--saved
-        `((,hp . ,(mu4e-join-paths "/tmp" "a.pdf")))))
+        mu4e-autotask-test--saved `((,hp . ,(mu4e-join-paths "/tmp" "a.pdf")))))
       (should (equal opened (list (mu4e-join-paths "/tmp" "a.pdf"))))
-      (should
-       (equal deleted (list (mu4e-join-paths "/tmp" "a.pdf")))))))
+      (should (equal deleted (list (mu4e-join-paths "/tmp" "a.pdf")))))))
 
 (ert-deftest mu4e-autotask-test-download-all-jpgs ()
   "`mu4e-autotask-download-all-jpgs' saves only the .jpg attachments."
@@ -4838,22 +4430,21 @@ part has a transfer encoding that RFC 2045 does not define."
          (events nil)
          (draft-buffer nil)
          (success (lambda () (push 'success events))))
-    (cl-letf
-        (((symbol-function 'mu4e-context-switch)
-          (lambda (_force name) (push `(context ,name) events)))
-         ;; Mirror the real `mu4e-compose-new', which leaves a new draft
-         ;; buffer current, so the test pins that the body lands there.
-         ((symbol-function 'mu4e-compose-new)
-          (lambda (to subject)
-            (push `(compose ,to ,subject) events)
-            (setq draft-buffer (generate-new-buffer " *draft*"))
-            (set-buffer draft-buffer)))
-         ((symbol-function 'message-goto-body)
-          (lambda ()
-            (push '(goto-body) events)
-            nil))
-         ((symbol-function 'mml-attach-file)
-          (lambda (f) (push `(attach ,f) events))))
+    (cl-letf (((symbol-function 'mu4e-context-switch)
+               (lambda (_force name) (push `(context ,name) events)))
+              ;; Mirror the real `mu4e-compose-new', which leaves a new draft
+              ;; buffer current, so the test pins that the body lands there.
+              ((symbol-function 'mu4e-compose-new)
+               (lambda (to subject)
+                 (push `(compose ,to ,subject) events)
+                 (setq draft-buffer (generate-new-buffer " *draft*"))
+                 (set-buffer draft-buffer)))
+              ((symbol-function 'message-goto-body)
+               (lambda ()
+                 (push '(goto-body) events)
+                 nil))
+              ((symbol-function 'mml-attach-file)
+               (lambda (f) (push `(attach ,f) events))))
       (mu4e-autotask-test--with-confirmed-send
           (lambda ()
             (push '(send) events)
@@ -4862,15 +4453,12 @@ part has a transfer encoding that RFC 2045 does not define."
             (let ((ambient-buffer nil))
               (with-temp-buffer
                 (setq ambient-buffer (current-buffer))
-                (mu4e-autotask-send-email
-                 tmpl '("/tmp/file.pdf") success)
+                (mu4e-autotask-send-email tmpl '("/tmp/file.pdf") success)
                 (should (buffer-live-p draft-buffer))
                 (with-current-buffer draft-buffer
-                  (should
-                   (string-match-p "Body text" (buffer-string))))
+                  (should (string-match-p "Body text" (buffer-string))))
                 (with-current-buffer ambient-buffer
-                  (should-not
-                   (string-match-p "Body text" (buffer-string))))))
+                  (should-not (string-match-p "Body text" (buffer-string))))))
           (when (buffer-live-p draft-buffer)
             (kill-buffer draft-buffer)))))
     (should
@@ -4946,8 +4534,7 @@ send still sees the contexts."
              (mu4e-autotask-test--send-contexts nil))
          (cl-letf (((symbol-function 'mu4e-compose-new)
                     #'mu4e-autotask-test--compose-new-in-context)
-                   ((symbol-function 'mu4e--query-items-refresh)
-                    #'ignore)
+                   ((symbol-function 'mu4e--query-items-refresh) #'ignore)
                    ((symbol-function 'mu4e--context-ask-user)
                     #'mu4e-autotask-test--unexpected-prompt))
            (mu4e-autotask-test--with-confirmed-send
@@ -4963,8 +4550,7 @@ send still sees the contexts."
           (equal
            mu4e-autotask-test--composed-context
            '("A" "SIG-A" "/a/sent" "/a/drafts")))
-         (should
-          (eq mu4e-autotask-test--send-contexts mu4e-contexts)))))))
+         (should (eq mu4e-autotask-test--send-contexts mu4e-contexts)))))))
 
 (defvar mu4e-autotask-test--reply-context nil
   "Context name and RSVP override values a reply stand-in saw, or nil.")
@@ -4992,8 +4578,7 @@ draft to TO."
   (mu4e-autotask-test--transformed-msg
    "MAILTO:me@example\\.com" "MAILTO:other@example.com"))
 
-(defmacro mu4e-autotask-test--with-rsvp-contexts
-    (policy b-name &rest body)
+(defmacro mu4e-autotask-test--with-rsvp-contexts (policy b-name &rest body)
   "Run BODY in context A, with context B matching every message, under POLICY.
 POLICY is the `mu4e-compose-context-policy'.  The contexts set the variables
 the RSVP overrides and their own address; only B sets a name, B-NAME, and none
@@ -5061,24 +4646,17 @@ context B names by another address."
             (equal
              mu4e-autotask-test--reply-context
              '("B" nil mu4e-message-cite-nothing nil)))
-           (should
-            (equal (mu4e-context-name (mu4e-context-current)) "B"))
+           (should (equal (mu4e-context-name (mu4e-context-current)) "B"))
            (should (equal message-signature "SIG-B"))
            (should
             (eq
-             message-cite-function
-             #'message-cite-original-without-signature))
+             message-cite-function #'message-cite-original-without-signature))
            (should
-            (equal
-             mu4e-compose-reply-include-mime-types '("text/x-diff")))
-           (should
-            (eq mu4e-autotask-test--send-contexts mu4e-contexts))
-           (should
-            (equal mu4e-autotask-test--context-prompts prompts))))))))
+            (equal mu4e-compose-reply-include-mime-types '("text/x-diff")))
+           (should (eq mu4e-autotask-test--send-contexts mu4e-contexts))
+           (should (equal mu4e-autotask-test--context-prompts prompts))))))))
 
-(ert-deftest
-    mu4e-autotask-test-icalendar-uninvited-reply-context-identity
-    ()
+(ert-deftest mu4e-autotask-test-icalendar-uninvited-reply-context-identity ()
   "An RSVP to an invitation not listing the user names the reply's context.
 gnus-icalendar then adds an attendee, which must be the reply context B's
 address and name, not context A's.  Only B sets a name, so the RSVP must also
@@ -5091,13 +4669,10 @@ check the name in B."
         (let ((reply (mu4e-autotask-test--unfolded-reply)))
           (should
            (string-match-p
-            "^ATTENDEE;.*CN=Name B[;:].*mailto:b@example\\.com$"
-            reply))
+            "^ATTENDEE;.*CN=Name B[;:].*mailto:b@example\\.com$" reply))
           (should-not (string-match-p "a@example\\.com" reply)))))))
 
-(ert-deftest
-    mu4e-autotask-test-icalendar-reply-context-blank-name-refused
-    ()
+(ert-deftest mu4e-autotask-test-icalendar-reply-context-blank-name-refused ()
   "A reply context that sets a blank variable `user-full-name' refuses the RSVP.
 It is refused before the prompt and without switching to that context."
   (mu4e-autotask-test--with-rsvp
@@ -5114,8 +4689,7 @@ It is refused before the prompt and without switching to that context."
          (format-message
           "Sending a calendar RSVP requires setting `user-full-name'"))))
       (should-not mu4e-autotask-test--prompted)
-      (should
-       (equal (mu4e-context-name (mu4e-context-current)) "A")))))
+      (should (equal (mu4e-context-name (mu4e-context-current)) "A")))))
 
 (ert-deftest mu4e-autotask-test-icalendar-reply-context-name-kept ()
   "An RSVP is named by the variable `user-full-name' if its context sets none.
@@ -5147,8 +4721,7 @@ nothing, whatever its variables say."
               (mu4e-autotask-test--unfolded-reply))
              (list attendee)))))))))
 
-(defmacro mu4e-autotask-test--with-rsvp-identity
-    (personal from &rest body)
+(defmacro mu4e-autotask-test--with-rsvp-identity (personal from &rest body)
   "Run BODY with mu4e's personal addresses PERSONAL and RSVP drafts From FROM.
 Run inside `mu4e-autotask-test--with-rsvp'."
   (declare (indent 2) (debug (form form body)))
@@ -5164,9 +4737,7 @@ Run inside `mu4e-autotask-test--with-rsvp'."
                     (message-replace-header "From" ,from-var))))
          ,@body))))
 
-(ert-deftest
-    mu4e-autotask-test-icalendar-uninvited-reply-from-identity
-    ()
+(ert-deftest mu4e-autotask-test-icalendar-uninvited-reply-from-identity ()
   "An RSVP to an invitation not listing the user names the identity it is From.
 mu4e may send a reply From the personal address the invitation was sent to,
 not the variable `user-mail-address'.  The attendee gnus-icalendar then adds
@@ -5186,9 +4757,7 @@ when From has none or it cannot be read beside a non-ASCII mailbox."
                    ("Other Name <alias@example.com>"
                     "Other Name"
                     "alias@example.com")
-                   ("alias@example.com"
-                    "Test User"
-                    "alias@example.com")
+                   ("alias@example.com" "Test User" "alias@example.com")
                    ("Jūratė Žukienė <alias@example.com>"
                     "Jūratė Žukienė"
                     "alias@example.com")
@@ -5205,8 +4774,7 @@ when From has none or it cannot be read beside a non-ASCII mailbox."
      ((mu4e-autotask-test--case-label "From %s" from))
      (mu4e-autotask-test--with-rsvp
        (let ((user-mail-address "main@example.com"))
-         (mu4e-autotask-test--with-rsvp-identity '("me@example.com")
-             from
+         (mu4e-autotask-test--with-rsvp-identity '("me@example.com") from
            (mu4e-autotask-test--accept-recording-content
             (mu4e-autotask-test--uninvited-msg)))
          (let ((reply (mu4e-autotask-test--unfolded-reply)))
@@ -5219,11 +4787,9 @@ when From has none or it cannot be read beside a non-ASCII mailbox."
               (regexp-quote address)
               "$")
              reply))
-           (should-not
-            (string-match-p "main@example\\.com" reply))))))))
+           (should-not (string-match-p "main@example\\.com" reply))))))))
 
-(ert-deftest mu4e-autotask-test-icalendar-unbuilt-reply-discards-draft
-    ()
+(ert-deftest mu4e-autotask-test-icalendar-unbuilt-reply-discards-draft ()
   "An RSVP whose iTIP reply cannot be built leaves no draft or reply buffer.
 It cannot be built when gnus-icalendar builds none, or when the draft has no
 From address to name the user by."
@@ -5270,8 +4836,7 @@ Each is (CN . ADDRESS), the address in lower case."
             (downcase (match-string 1 line))))))
      (split-string reply "\r?\n"))))
 
-(ert-deftest mu4e-autotask-test-icalendar-reply-answers-only-as-from
-    ()
+(ert-deftest mu4e-autotask-test-icalendar-reply-answers-only-as-from ()
   "An RSVP accepts only for the attendee with the address it is From.
 Another attendee whose address contains the user's, or whose name is the
 user's, is not the user.  Emacs 29 and 30 cannot match an identity given as a
@@ -5315,9 +4880,7 @@ ATTENDEE;RSVP=TRUE;PARTSTAT=NEEDS-ACTION;CN=Me:MAILTO:me@example.com"
           (mu4e-autotask-test--unfolded-reply))
          (list accepted)))))))
 
-(ert-deftest
-    mu4e-autotask-test-icalendar-reply-matches-from-in-any-case
-    ()
+(ert-deftest mu4e-autotask-test-icalendar-reply-matches-from-in-any-case ()
   "An RSVP answers as its From address listed in another letter case.
 The question whether to send From a listed address compares addresses
 regardless of case, so the match must too, whatever the default
@@ -5353,26 +4916,22 @@ the context the reply would be sent in."
      (label)
      (mu4e-autotask-test--with-rsvp
        (mu4e-autotask-test--with-rsvp-contexts 'ask "Name B"
-         (let ((mu4e-autotask-icalendar-event-target-function
-                target-fn))
+         (let ((mu4e-autotask-icalendar-event-target-function target-fn))
            (should
             (equal
              (should-error
               (mu4e-autotask-test--dispatch-rsvp
                (funcall msg-fn) choice #'ignore))
              (list 'user-error error-message))))
-         (should
-          (equal (mu4e-context-name (mu4e-context-current)) "A"))
+         (should (equal (mu4e-context-name (mu4e-context-current)) "A"))
          (should (equal message-signature "SIG-A")))))))
 
-(ert-deftest
-    mu4e-autotask-test-icalendar-reply-answers-as-from-among-listed
-    ()
+(ert-deftest mu4e-autotask-test-icalendar-reply-answers-as-from-among-listed ()
   "An invitation listing two of the user's addresses is answered as From's."
   (mu4e-autotask-test--with-rsvp
     (mu4e-autotask-test--with-rsvp-identity '("main@example.com"
                                               "alias@example.com")
-        "Test User <alias@example.com>"
+                                            "Test User <alias@example.com>"
       (mu4e-autotask-test--accept-recording-content
        (mu4e-autotask-test--transformed-msg
         "MAILTO:me@example\\.com"
@@ -5384,9 +4943,7 @@ ATTENDEE;RSVP=TRUE;PARTSTAT=NEEDS-ACTION;CN=Alias:MAILTO:alias@example.com")))
        (mu4e-autotask-test--unfolded-reply))
       '(("Alias" . "alias@example.com"))))))
 
-(ert-deftest
-    mu4e-autotask-test-icalendar-reply-from-listed-address-question
-    ()
+(ert-deftest mu4e-autotask-test-icalendar-reply-from-listed-address-question ()
   "An RSVP From an address the invitation does not list asks to send From one.
 The invitation lists the user under a personal or alternative address, or the
 variable `user-mail-address' of the reply's context, other than the one mu4e
@@ -5396,97 +4953,96 @@ name, or the variable `user-full-name' when that cannot be read.  Declining all
 answers as From, an attendee the invitation does not list: a listed address
 may be another's that an unanchored alternative-address regexp mistakes for
 the user's."
-  (pcase-dolist
-      (`(,label
-         ,answers
-         ,user-address
-         ,personal
-         ,alternative-emails
-         ,listed
-         ,from
-         ,address
-         ,sent-from
-         ,attendee)
-       `(("Personal address"
-          (t)
-          "main@example.com"
-          ("me@example.com")
-          nil
-          ("me@example.com")
-          "Main Name <main@example.com>"
-          "main@example.com"
-          "Main Name <me@example.com>"
-          ("Me" . "me@example.com"))
-         ("Alternative address"
-          (t)
-          "main@example.com"
-          ("main@example.com")
-          "\\`me@example\\.com\\'"
-          ("me@example.com")
-          "Test User <main@example.com>"
-          "main@example.com"
-          "Test User <me@example.com>"
-          ("Me" . "me@example.com"))
-         ("Context's address"
-          (t)
-          "me@example.com"
-          nil
-          "\\`alias@example\\.com\\'"
-          ("me@example.com")
-          "Test User <alias@example.com>"
-          "alias@example.com"
-          "Test User <me@example.com>"
-          ("Me" . "me@example.com"))
-         ("Non-ASCII From mailbox"
-          (t)
-          "main@example.com"
-          ("me@example.com")
-          nil
-          ("me@example.com")
-          "Žukienė <žalia@example.lt>"
-          "žalia@example.lt"
-          "Test User <me@example.com>"
-          ("Me" . "me@example.com"))
-         ("Alias declined"
-          (nil)
-          "main@example.com"
-          ("me@example.com")
-          nil
-          ("me@example.com")
-          "Test User <main@example.com>"
-          "main@example.com"
-          "Test User <main@example.com>"
-          ("Test User" . "main@example.com"))
-         ("Address containing the user's declined"
-          (nil)
-          "me@example.com"
-          ("me@example.com")
-          ,(regexp-opt '("me@example.com"))
-          ("jome@example.com")
-          "Test User <me@example.com>"
-          "me@example.com"
-          "Test User <me@example.com>"
-          ("Test User" . "me@example.com"))
-         ("Address containing the user's declined, alias agreed"
-          (nil t)
-          "main@example.com"
-          ("main@example.com")
-          ,(regexp-opt '("me@example.com"))
-          ("jome@example.com" "me@example.com")
-          "Test User <main@example.com>"
-          "main@example.com"
-          "Test User <me@example.com>"
-          ("Me" . "me@example.com"))
-         ("Address containing the user's and alias declined"
-          (nil nil)
-          "main@example.com"
-          ("main@example.com")
-          ,(regexp-opt '("me@example.com"))
-          ("jome@example.com" "me@example.com")
-          "Test User <main@example.com>"
-          "main@example.com"
-          "Test User <main@example.com>"
-          ("Test User" . "main@example.com"))))
+  (pcase-dolist (`(,label
+                   ,answers
+                   ,user-address
+                   ,personal
+                   ,alternative-emails
+                   ,listed
+                   ,from
+                   ,address
+                   ,sent-from
+                   ,attendee)
+                 `(("Personal address"
+                    (t)
+                    "main@example.com"
+                    ("me@example.com")
+                    nil
+                    ("me@example.com")
+                    "Main Name <main@example.com>"
+                    "main@example.com"
+                    "Main Name <me@example.com>"
+                    ("Me" . "me@example.com"))
+                   ("Alternative address"
+                    (t)
+                    "main@example.com"
+                    ("main@example.com")
+                    "\\`me@example\\.com\\'"
+                    ("me@example.com")
+                    "Test User <main@example.com>"
+                    "main@example.com"
+                    "Test User <me@example.com>"
+                    ("Me" . "me@example.com"))
+                   ("Context's address"
+                    (t)
+                    "me@example.com"
+                    nil
+                    "\\`alias@example\\.com\\'"
+                    ("me@example.com")
+                    "Test User <alias@example.com>"
+                    "alias@example.com"
+                    "Test User <me@example.com>"
+                    ("Me" . "me@example.com"))
+                   ("Non-ASCII From mailbox"
+                    (t)
+                    "main@example.com"
+                    ("me@example.com")
+                    nil
+                    ("me@example.com")
+                    "Žukienė <žalia@example.lt>"
+                    "žalia@example.lt"
+                    "Test User <me@example.com>"
+                    ("Me" . "me@example.com"))
+                   ("Alias declined"
+                    (nil)
+                    "main@example.com"
+                    ("me@example.com")
+                    nil
+                    ("me@example.com")
+                    "Test User <main@example.com>"
+                    "main@example.com"
+                    "Test User <main@example.com>"
+                    ("Test User" . "main@example.com"))
+                   ("Address containing the user's declined"
+                    (nil)
+                    "me@example.com"
+                    ("me@example.com")
+                    ,(regexp-opt '("me@example.com"))
+                    ("jome@example.com")
+                    "Test User <me@example.com>"
+                    "me@example.com"
+                    "Test User <me@example.com>"
+                    ("Test User" . "me@example.com"))
+                   ("Address containing the user's declined, alias agreed"
+                    (nil t)
+                    "main@example.com"
+                    ("main@example.com")
+                    ,(regexp-opt '("me@example.com"))
+                    ("jome@example.com" "me@example.com")
+                    "Test User <main@example.com>"
+                    "main@example.com"
+                    "Test User <me@example.com>"
+                    ("Me" . "me@example.com"))
+                   ("Address containing the user's and alias declined"
+                    (nil nil)
+                    "main@example.com"
+                    ("main@example.com")
+                    ,(regexp-opt '("me@example.com"))
+                    ("jome@example.com" "me@example.com")
+                    "Test User <main@example.com>"
+                    "main@example.com"
+                    "Test User <main@example.com>"
+                    ("Test User" . "main@example.com"))))
     (ert-info
      (label)
      (mu4e-autotask-test--with-rsvp
@@ -5499,16 +5055,13 @@ the user's."
             (mu4e-autotask-test--transformed-msg
              "MAILTO:me@example\\.com"
              (mapconcat
-              (lambda
-                (attendee-address)
-                (concat "MAILTO:" attendee-address))
+              (lambda (attendee-address) (concat "MAILTO:" attendee-address))
               listed
               "\nATTENDEE;RSVP=TRUE;PARTSTAT=NEEDS-ACTION;CN=Me:"))
             #'mu4e-autotask-test--choose-accept
             #'mu4e-autotask-test--send-recording-content
             (lambda (prompt)
-              (if (string-prefix-p
-                   mu4e-autotask-test--from-question prompt)
+              (if (string-prefix-p mu4e-autotask-test--from-question prompt)
                   (progn
                     (push prompt questions)
                     (pop answers))
@@ -5529,8 +5082,7 @@ the user's."
             asked)))
          (should
           (string-match-p
-           (concat
-            "^From: " (regexp-quote sent-from) "$")
+           (concat "^From: " (regexp-quote sent-from) "$")
            mu4e-autotask-test--sent))
          (should
           (equal
@@ -5538,16 +5090,12 @@ the user's."
             (mu4e-autotask-test--unfolded-reply))
            (list attendee))))))))
 
-(ert-deftest
-    mu4e-autotask-test-icalendar-reply-answers-as-unclassified-from
-    ()
+(ert-deftest mu4e-autotask-test-icalendar-reply-answers-as-unclassified-from ()
   "An RSVP answers as its From address when listed, though not a personal one.
 A hook may send the RSVP From an address mu4e does not class as the user's,
 while the invitation also lists one it does."
   (pcase-dolist (`(,label ,personal ,alternative-emails)
-                 '(("Other address personal"
-                    ("alias@example.com")
-                    nil)
+                 '(("Other address personal" ("alias@example.com") nil)
                    ("Other address alternative"
                     nil
                     "\\`alias@example\\.com\\'")))
@@ -5627,19 +5175,16 @@ break, and the attachments follow it."
                     ("/tmp/file.pdf")
                     ("Body text\n" "/tmp/file.pdf" "\n-- \nSIG\n"))))
     (ert-info
-     ((mu4e-autotask-test--case-label
-       "Body %S, secure %S, attachments %S"
-       body secure attachments))
+     ((mu4e-autotask-test--case-label "Body %S, secure %S, attachments %S"
+                                      body
+                                      secure
+                                      attachments))
      (mu4e-autotask-test--with-cleanup
        (let* ((mu4e-autotask-test--draft-secure secure)
               (mu4e-compose-mode-hook nil)
-              (parsed
-               (mu4e-autotask-test--send-template-mml
-                body attachments)))
+              (parsed (mu4e-autotask-test--send-template-mml body attachments)))
          (mu4e-autotask-test--should-secure-all parsed mode)
-         (should
-          (equal
-           (mu4e-autotask-test--secured-parts parsed) parts)))))))
+         (should (equal (mu4e-autotask-test--secured-parts parsed) parts)))))))
 
 (ert-deftest mu4e-autotask-test-send-email-body-first ()
   "Without a <#secure> tag, the body goes first in the message body.
@@ -5647,14 +5192,12 @@ It goes above the text a `mu4e-compose-mode-hook' member put there and the
 signature, and the attachments follow it."
   (mu4e-autotask-test--with-cleanup
     (let ((mu4e-autotask-test--draft-secure nil)
-          (mu4e-compose-mode-hook
-           '(mu4e-autotask-test--greeting-hook)))
+          (mu4e-compose-mode-hook '(mu4e-autotask-test--greeting-hook)))
       (should
        (equal
         (mapcar
          #'mu4e-autotask-test--mml-part-summary
-         (mu4e-autotask-test--send-template-mml
-          "Body text" '("/tmp/file.pdf")))
+         (mu4e-autotask-test--send-template-mml "Body text" '("/tmp/file.pdf")))
         '("Body text\n" "/tmp/file.pdf" "GREETING\n\n-- \nSIG\n"))))))
 
 (ert-deftest mu4e-autotask-test-send-email-cancel ()
@@ -5674,8 +5217,7 @@ must suppress that and kill the buffer outright, then signal `user-error'."
               ((symbol-function 'message-goto-body) #'ignore)
               ((symbol-function 'message-field-value)
                #'mu4e-autotask-test--message-subject)
-              ((symbol-function 'y-or-n-p)
-               #'mu4e-autotask-test--refuse-send)
+              ((symbol-function 'y-or-n-p) #'mu4e-autotask-test--refuse-send)
               ((symbol-function 'yes-or-no-p)
                #'mu4e-autotask-test--unexpected-prompt))
       (with-temp-buffer
@@ -5704,8 +5246,7 @@ and then want the same confirm-and-send behavior."
         (sent nil))
     (cl-letf (((symbol-function 'message-field-value)
                #'mu4e-autotask-test--message-subject)
-              ((symbol-function 'y-or-n-p)
-               #'mu4e-autotask-test--refuse-send)
+              ((symbol-function 'y-or-n-p) #'mu4e-autotask-test--refuse-send)
               ((symbol-function 'message-send-and-exit)
                (lambda () (setq sent t))))
       (with-temp-buffer
@@ -5716,9 +5257,7 @@ and then want the same confirm-and-send behavior."
     (should-not sent)
     (should-not (buffer-live-p buf))))
 
-(ert-deftest
-    mu4e-autotask-test-do-send-email-success-fn-error-contained
-    ()
+(ert-deftest mu4e-autotask-test-do-send-email-success-fn-error-contained ()
   "Defer a SUCCESS-FN error until mu4e has restored the window layout."
   (should
    (equal
@@ -5726,9 +5265,7 @@ and then want the same confirm-and-send behavior."
      #'mu4e-autotask-test--failing-success-fn)
     (mu4e-autotask-test--follow-up-warnings "Recording failed"))))
 
-(ert-deftest
-    mu4e-autotask-test-do-send-email-success-fn-quit-contained
-    ()
+(ert-deftest mu4e-autotask-test-do-send-email-success-fn-quit-contained ()
   "A quit in SUCCESS-FN becomes a warning, not an aborted cleanup.
 `quit' is not an `error' subtype, so without an explicit handler an interrupt
 during the follow-up action would escape `message-sent-hook' and leave the
@@ -5743,8 +5280,7 @@ sent message in a re-sendable compose buffer."
   "Stand-in for `message-send-and-exit' whose send fails."
   (error "Sending failed"))
 
-(ert-deftest mu4e-autotask-test-do-send-email-resend-runs-success-fn
-    ()
+(ert-deftest mu4e-autotask-test-do-send-email-resend-runs-success-fn ()
   "A resend after a failed send still runs SUCCESS-FN, once.
 The failed send leaves the compose buffer live with its sent hook, which a
 resend from it runs."
@@ -5754,8 +5290,7 @@ resend from it runs."
        (equal
         (should-error
          (mu4e-autotask-test--send-confirmed
-          #'mu4e-autotask-test--fail-send
-          (lambda () (cl-incf calls))))
+          #'mu4e-autotask-test--fail-send (lambda () (cl-incf calls))))
         '(error "Sending failed")))
       (should (zerop calls))
       (mu4e-autotask-test--run-sent-hooks)
@@ -5768,14 +5303,11 @@ resend from it runs the hook again."
   (let ((calls 0))
     (with-temp-buffer
       (mu4e-autotask-test--send-confirmed
-       #'mu4e-autotask-test--run-sent-hooks
-       (lambda () (cl-incf calls)))
+       #'mu4e-autotask-test--run-sent-hooks (lambda () (cl-incf calls)))
       (mu4e-autotask-test--run-sent-hooks)
       (should (= calls 1)))))
 
-(ert-deftest
-    mu4e-autotask-test-do-send-email-failing-success-fn-runs-once
-    ()
+(ert-deftest mu4e-autotask-test-do-send-email-failing-success-fn-runs-once ()
   "SUCCESS-FN that signals still runs only once.
 A resend must not repeat a follow-up that failed partway, such as an event
 appended but not posted."
@@ -5816,23 +5348,20 @@ header, and the `NEWS' top-section heading must all report the same
 version; drift between them leads to MELPA/Eask metadata inconsistencies
 at release time and to changelog/release-state confusion."
   (let* ((eask-content (mu4e-autotask-test--read-repo-file "Eask"))
-         (el-content
-          (mu4e-autotask-test--read-repo-file "mu4e-autotask.el"))
+         (el-content (mu4e-autotask-test--read-repo-file "mu4e-autotask.el"))
          (news-content (mu4e-autotask-test--read-repo-file "NEWS"))
          (eask-version
-          (and (string-match
-                "(package[ \t\n]+\"[^\"]+\"[ \t\n]+\"\\([^\"]+\\)\""
-                eask-content)
-               (match-string 1 eask-content)))
-         (el-version
-          (and (string-match
-                "^;;[ \t]+Version:[ \t]+\\(\\S-+\\)" el-content)
-               (match-string 1 el-content)))
-         (news-version
           (and
            (string-match
-            "^\\* Changes in mu4e-autotask \\(\\S-+\\)" news-content)
-           (match-string 1 news-content))))
+            "(package[ \t\n]+\"[^\"]+\"[ \t\n]+\"\\([^\"]+\\)\"" eask-content)
+           (match-string 1 eask-content)))
+         (el-version
+          (and (string-match "^;;[ \t]+Version:[ \t]+\\(\\S-+\\)" el-content)
+               (match-string 1 el-content)))
+         (news-version
+          (and (string-match
+                "^\\* Changes in mu4e-autotask \\(\\S-+\\)" news-content)
+               (match-string 1 news-content))))
     (should (stringp eask-version))
     (should (stringp el-version))
     (should (stringp news-version))

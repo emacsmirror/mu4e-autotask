@@ -189,15 +189,10 @@ before the file is removed."
 A rule may set at most one of `:sender-exact' / `:sender-match' and at most one
 of `:subject-exact' / `:subject-match', and must supply a function as its
 `:action-fn'."
-  (when (and (plist-get rule :sender-exact)
-             (plist-get rule :sender-match))
-    (user-error "Both :sender-exact and :sender-match set in rule: %s"
-                rule))
-  (when (and (plist-get rule :subject-exact)
-             (plist-get rule :subject-match))
-    (user-error
-     "Both :subject-exact and :subject-match set in rule: %s"
-     rule))
+  (when (and (plist-get rule :sender-exact) (plist-get rule :sender-match))
+    (user-error "Both :sender-exact and :sender-match set in rule: %s" rule))
+  (when (and (plist-get rule :subject-exact) (plist-get rule :subject-match))
+    (user-error "Both :subject-exact and :subject-match set in rule: %s" rule))
   (unless (functionp (plist-get rule :action-fn))
     (user-error "Missing or invalid :action-fn in rule: %s" rule)))
 
@@ -233,8 +228,7 @@ Call this from a `mu4e-view-mode' or `mu4e-headers-mode' buffer, as the
 `mu4e-compose-reply-to', which needs the message at point."
   (mapc #'mu4e-autotask--validate-rule mu4e-autotask-rules)
   (run-hooks 'mu4e-autotask-pre-action-hook)
-  (let ((sender
-         (mu4e-contact-email (car (mu4e-message-field msg :from))))
+  (let ((sender (mu4e-contact-email (car (mu4e-message-field msg :from))))
         (subject (mu4e-message-field msg :subject)))
     ;; From is a mandatory header (RFC 5322); a message without a parseable
     ;; sender is malformed, not ordinary input, so assert the invariant rather
@@ -244,9 +238,8 @@ Call this from a `mu4e-view-mode' or `mu4e-headers-mode' buffer, as the
     (let ((matches
            (seq-filter
             (lambda (rule)
-              (and
-               (mu4e-autotask--sender-matches-rule rule sender)
-               (mu4e-autotask--subject-matches-rule rule subject)))
+              (and (mu4e-autotask--sender-matches-rule rule sender)
+                   (mu4e-autotask--subject-matches-rule rule subject)))
             mu4e-autotask-rules)))
       (cond
        ((null matches)
@@ -285,8 +278,7 @@ which mu4e's view decodes before dissecting.  An attached message/rfc822 part is
 also refused if any line of it, as stored, declares a transfer encoding that RFC
 2045 does not define, as `mu4e-autotask--refuse-unsupported-encodings' checks."
   ;; mu4e lists handles that Gnus's dissection of the view also holds.
-  (dolist (handle
-           (seq-uniq (mu4e-autotask--mime-leaves handles) #'eq))
+  (dolist (handle (seq-uniq (mu4e-autotask--mime-leaves handles) #'eq))
     ;; Gnus records a part without the header, or with the value nil, as nil.
     (when-let* ((encoding (mm-handle-encoding handle)))
       (mu4e-autotask--check-transfer-encoding (symbol-name encoding)))
@@ -333,8 +325,7 @@ without a nil guard.  Signal a `user-error' if any of them does not hold its own
 content, as `mu4e-autotask--check-part-content' defines."
   (let ((parts
          (seq-filter
-          #'mu4e-autotask--attachment-like-p
-          (mu4e-autotask--view-mime-parts))))
+          #'mu4e-autotask--attachment-like-p (mu4e-autotask--view-mime-parts))))
     (mapc #'mu4e-autotask--check-part-content parts)
     parts))
 
@@ -376,19 +367,15 @@ signs is an ordinary part.")
 (defun mu4e-autotask--check-transfer-encoding (encoding)
   "Signal a `user-error' unless this package decodes transfer ENCODING.
 ENCODING is a Content-Transfer-Encoding value, a string in any letter case."
-  (unless (member
-           (downcase encoding) mu4e-autotask--transfer-encodings)
-    (user-error "Unsupported Content-Transfer-Encoding: %s"
-                encoding)))
+  (unless (member (downcase encoding) mu4e-autotask--transfer-encodings)
+    (user-error "Unsupported Content-Transfer-Encoding: %s" encoding)))
 
 (defun mu4e-autotask--refuse-unsupported-encodings ()
   "Signal a `user-error' if the current buffer declares an unsupported encoding.
 That is a Content-Transfer-Encoding that RFC 2045 does not define, on any line
 of the buffer, in a part header or not."
-  (dolist (encoding
-           (mail-fetch-field "content-transfer-encoding" nil nil t))
-    (mu4e-autotask--check-transfer-encoding
-     (mail-header-strip-cte encoding))))
+  (dolist (encoding (mail-fetch-field "content-transfer-encoding" nil nil t))
+    (mu4e-autotask--check-transfer-encoding (mail-header-strip-cte encoding))))
 
 (defun mu4e-autotask--refuse-unsupported-parts ()
   "Signal a `user-error' if the message in the current buffer is unsupported.
@@ -530,9 +517,7 @@ named reference yields REF itself."
                    (string-to-number decimal)
                  (string-to-number hex 16))))
           (string
-           (if (or (zerop code)
-                   (> code #x10FFFF)
-                   (<= #xD800 code #xDFFF))
+           (if (or (zerop code) (> code #x10FFFF) (<= #xD800 code #xDFFF))
                #xFFFD
              code)))
       (pcase (match-string 3 ref)
@@ -564,29 +549,28 @@ CONTENT still in that transfer encoding."
   (save-match-data
     ;; Bind `case-fold-search' so URL matching does not depend on the calling
     ;; buffer's value.
-    (let*
-        ((case-fold-search nil)
-         ;; Bind the raw capture first: a non-participating GROUP yields nil,
-         ;; which must short-circuit before `replace-regexp-in-string' (which
-         ;; rejects nil).
-         (raw
-          (and (string-match regexp content)
-               (match-string (or group 1) content)))
-         ;; Strip quoted-printable soft breaks before `url' strips bare CR/LF,
-         ;; which would otherwise orphan the soft break's `='.
-         (unfolded
-          (if (and raw soft-breaks)
-              (replace-regexp-in-string "=\r?\n" "" raw)
-            raw))
-         ;; The first CR/LF strip repairs a fold even inside a reference.  The
-         ;; last strip follows decoding, as in a browser: it also removes
-         ;; decoded tab, CR and LF, and a raw tab still splits a reference.
-         (url
-          (and unfolded
-               (replace-regexp-in-string
-                "[\t\r\n]" ""
-                (mu4e-autotask--decode-char-refs
-                 (replace-regexp-in-string "[\r\n]" "" unfolded))))))
+    (let* ((case-fold-search nil)
+           ;; Bind the raw capture first: a non-participating GROUP yields nil,
+           ;; which must short-circuit before `replace-regexp-in-string' (which
+           ;; rejects nil).
+           (raw
+            (and (string-match regexp content)
+                 (match-string (or group 1) content)))
+           ;; Strip quoted-printable soft breaks before `url' strips bare CR/LF,
+           ;; which would otherwise orphan the soft break's `='.
+           (unfolded
+            (if (and raw soft-breaks)
+                (replace-regexp-in-string "=\r?\n" "" raw)
+              raw))
+           ;; The first CR/LF strip repairs a fold even inside a reference.  The
+           ;; last strip follows decoding, as in a browser: it also removes
+           ;; decoded tab, CR and LF, and a raw tab still splits a reference.
+           (url
+            (and unfolded
+                 (replace-regexp-in-string
+                  "[\t\r\n]" ""
+                  (mu4e-autotask--decode-char-refs
+                   (replace-regexp-in-string "[\r\n]" "" unfolded))))))
       (if (and url (not (string-empty-p url)))
           (progn
             (message "Opening %s" url)
@@ -623,8 +607,7 @@ To match the transfer-decoded body, use
 `mu4e-autotask-browse-html-url-matching' for HTML.  For plain text, pass the
 result of `mu4e-autotask-text-content' as CONTENT and exclude newlines from
 the URL capture."
-  (mu4e-autotask--browse-captured-url
-   regexp content description group t))
+  (mu4e-autotask--browse-captured-url regexp content description group t))
 
 (defun mu4e-autotask--part-text (handle)
   "Return MIME HANDLE's text, decoded from its transfer encoding and charset.
@@ -634,9 +617,7 @@ or UTF-8 if that charset is absent, us-ascii or unknown."
   ;; Gnus view does.
   (let ((coding
          (mm-charset-to-coding-system
-          (mail-content-type-get
-           (mm-handle-type handle) 'charset)
-          nil t t)))
+          (mail-content-type-get (mm-handle-type handle) 'charset) nil t t)))
     ;; UTF-8 is a superset of ASCII, so it also decodes a mislabelled us-ascii
     ;; or unknown-charset part the way mu4e's view shows it.
     (decode-coding-string
@@ -662,9 +643,10 @@ attached message with a line declaring one."
   (save-match-data
     (mu4e-autotask--browse-captured-url
      regexp
-     (mu4e-autotask--part-text
-      (mu4e-autotask--msg-part-handle "text/html"))
-     description group nil)))
+     (mu4e-autotask--part-text (mu4e-autotask--msg-part-handle "text/html"))
+     description
+     group
+     nil)))
 
 (defun mu4e-autotask--decoded-text-part-matches-p (msg regexp)
   "Return non-nil if REGEXP matches a decoded text part of MSG.
@@ -678,8 +660,7 @@ complement a match against `mu4e-autotask-raw-message' of MSG.  Signal a
       (seq-find
        (lambda (handle)
          (and (string-prefix-p "text/" (mm-handle-media-type handle))
-              (string-match-p
-               regexp (mu4e-autotask--part-text handle))))
+              (string-match-p regexp (mu4e-autotask--part-text handle))))
        (mu4e-autotask--mime-leaves dissected)))))
 
 (defun mu4e-autotask-when-body-matches
@@ -735,8 +716,7 @@ Only attachment parts are considered, not inline body parts.  Signal a
 that RFC 2045 does not define, as Gnus reads it in mu4e's view, or an attached
 message with a line declaring one.  Also signal one if an attachment is a
 message/external-body part, which does not hold its own content."
-  (or (seq-find
-       #'mu4e-autotask--csv-part-p (mu4e-autotask--attachment-parts))
+  (or (seq-find #'mu4e-autotask--csv-part-p (mu4e-autotask--attachment-parts))
       (user-error "The expected .CSV attachment not found")))
 
 (defun mu4e-autotask-pdf-part ()
@@ -746,8 +726,7 @@ Only attachment parts are considered, not inline body parts.  Signal a
 does not define, as Gnus reads it in mu4e's view, or an attached message with a
 line declaring one.  Also signal one if an attachment is a message/external-body
 part, which does not hold its own content."
-  (seq-find
-   #'mu4e-autotask--pdf-part-p (mu4e-autotask--attachment-parts)))
+  (seq-find #'mu4e-autotask--pdf-part-p (mu4e-autotask--attachment-parts)))
 
 (defun mu4e-autotask-save-part-file (part)
   "Save mu4e message PART to a file and return its path.
@@ -780,15 +759,13 @@ content."
     (funcall fn
              (plist-get part :handle)
              (mu4e-join-paths
-              (plist-get part :target-dir)
-              (plist-get part :filename)))))
+              (plist-get part :target-dir) (plist-get part :filename)))))
 
 (defun mu4e-autotask--open-file (file)
   "Open FILE in its default application.
 Use the program named by `mu4e-autotask-open-file-command'."
   (shell-command
-   (concat
-    mu4e-autotask-open-file-command " " (shell-quote-argument file))))
+   (concat mu4e-autotask-open-file-command " " (shell-quote-argument file))))
 
 (defun mu4e-autotask--delete-file-after-delay (path delay)
   "Delete the file at PATH after DELAY seconds."
@@ -815,8 +792,7 @@ Signal a `user-error' as `mu4e-autotask-for-each-attachment' does."
 (defun mu4e-autotask-download-all-jpgs ()
   "Save every .jpg attachment of the current mu4e message.
 Signal a `user-error' as `mu4e-autotask-for-each-attachment' does."
-  (mu4e-autotask-for-each-attachment
-   #'mu4e-autotask--save-part-if-jpg))
+  (mu4e-autotask-for-each-attachment #'mu4e-autotask--save-part-if-jpg))
 
 ;;; Sending templated mail
 
@@ -829,11 +805,7 @@ Signal a `user-error' as `mu4e-autotask-for-each-attachment' does."
   :type string
   :documentation "The mu4e context to use.")
  (to "" :read-only t :type string :documentation "To: field.")
- (subject
-  ""
-  :read-only t
-  :type string
-  :documentation "Subject: field.")
+ (subject "" :read-only t :type string :documentation "Subject: field.")
  (body "" :read-only t :type string :documentation "Email body."))
 
 ;;;###autoload
@@ -852,8 +824,7 @@ This is the building block behind `mu4e-autotask-send-email', exposed for action
 functions that compose a message themselves (e.g. a forward or reply) and then
 want the same confirm-and-send behavior."
   (let ((subject (message-field-value "Subject")))
-    (if (y-or-n-p
-         (format "Send email to %s with subject %s? " to subject))
+    (if (y-or-n-p (format "Send email to %s with subject %s? " to subject))
         (progn
           ;; Leave the buffer-local hook in place: a failed send leaves the
           ;; compose buffer live, and resending from it must still run
@@ -875,9 +846,8 @@ want the same confirm-and-send behavior."
                    ((error quit)
                     (delay-warning
                      'mu4e-autotask
-                     (format
-                      "Message sent, but the follow-up action failed: %s"
-                      (error-message-string err))
+                     (format "Message sent, but the follow-up action failed: %s"
+                             (error-message-string err))
                      :error)))))
              nil
              t))
@@ -911,8 +881,7 @@ as `mu4e-compose-pre-hook' or `mu4e-compose-mode-hook', signals an error if it
 switches context; `mu4e-context-current' still returns the template's context in
 it.  The confirmation, a declined send and SUCCESS-FN, including when it can
 run, work as `mu4e-autotask-do-send-email' describes."
-  (mu4e-context-switch
-   'force (mu4e-autotask-email-template-context template))
+  (mu4e-context-switch 'force (mu4e-autotask-email-template-context template))
   (let ((to (mu4e-autotask-email-template-to template)))
     ;; mu4e would switch a new draft to a context that matches its nil
     ;; parent, or that `mu4e-compose-context-policy' picks or asks for,
@@ -923,8 +892,7 @@ run, work as `mu4e-autotask-do-send-email' describes."
     ;; The send gets them back: the send hook of newer mu4e, such as
     ;; 1.14.4, switches to the draft's context.
     (let ((mu4e-contexts nil))
-      (mu4e-compose-new
-       to (mu4e-autotask-email-template-subject template)))
+      (mu4e-compose-new to (mu4e-autotask-email-template-subject template)))
     (mu4e-autotask--goto-body-after-secure-tag)
     (insert (mu4e-autotask-email-template-body template))
     (unless (bolp)
@@ -957,9 +925,7 @@ in one of them."
 (defun mu4e-autotask--trim-blanks (line)
   "Return LINE without leading and trailing blanks, or nil if it is all blank."
   (when-let* ((start (string-match-p "[^ \t]" line)))
-    (substring line
-               start
-               (mu4e-autotask--trailing-run-start line '(?\s ?\t)))))
+    (substring line start (mu4e-autotask--trailing-run-start line '(?\s ?\t)))))
 
 (defun mu4e-autotask--join-lines (text)
   "Return the lines of TEXT trimmed of blanks and joined with \", \".
@@ -1004,9 +970,7 @@ star with org-gcal's ✱ convention, which its drawer reader converts back to
                       #'mu4e-autotask--sanitize-drawer-line
                       (split-string text "\n")))
                     "\n")))
-    (substring kept
-               0
-               (mu4e-autotask--trailing-run-start kept '(?\n)))))
+    (substring kept 0 (mu4e-autotask--trailing-run-start kept '(?\n)))))
 
 (defun mu4e-autotask--line-matching (regexp &rest texts)
   "Return the first line of TEXTS that REGEXP matches, or nil.
@@ -1017,12 +981,10 @@ from overflowing the regexp stack."
    (lambda (text)
      (and text
           (seq-find
-           (apply-partially #'string-match-p regexp)
-           (string-lines text))))
+           (apply-partially #'string-match-p regexp) (string-lines text))))
    texts))
 
-(defun mu4e-autotask--file-setting-line
-    (title timestamp location description)
+(defun mu4e-autotask--file-setting-line (title timestamp location description)
   "Return event text that resembles Emacs or Org file settings, or nil.
 TITLE, TIMESTAMP, LOCATION and DESCRIPTION are the text an event's Org entry
 is written from; LOCATION and DESCRIPTION may be nil.  Org reads some keyword
@@ -1049,8 +1011,7 @@ Letter case is matched as `case-fold-search' says."
   (and (string-match-p ":END:" line)
        (mu4e-autotask--sanitize-drawer-line line)))
 
-(defun mu4e-autotask--drawer-end-line
-    (title timestamp location description)
+(defun mu4e-autotask--drawer-end-line (title timestamp location description)
   "Return event text that org-gcal could misread as a drawer end, or nil.
 TITLE, TIMESTAMP, LOCATION and DESCRIPTION are the text an event's Org entry
 is written from; LOCATION and DESCRIPTION may be nil.  org-gcal posts the
@@ -1069,17 +1030,13 @@ dropped from the entry.  An \":END:\" that forms only when org-gcal removes HTML
 tags from the description it writes back, under
 `org-gcal-strip-html-descriptions', is not caught."
   (let ((case-fold-search t))
-    (or (mu4e-autotask--line-matching ":END:"
-                                      title
-                                      location
-                                      timestamp)
+    (or (mu4e-autotask--line-matching ":END:" title location timestamp)
         (and description
              (seq-find
               #'mu4e-autotask--kept-drawer-end-line-p
               (string-lines description))))))
 
-(defun mu4e-autotask--unsafe-text-refusal
-    (title timestamp location description)
+(defun mu4e-autotask--unsafe-text-refusal (title timestamp location description)
   "Return why event text is unsafe to record, or nil.
 TITLE, TIMESTAMP, LOCATION and DESCRIPTION are the text an event's Org entry
 is written from; LOCATION and DESCRIPTION may be nil.  Each check is a
@@ -1095,18 +1052,12 @@ columns ending in \"...\" if longer."
                                                     location
                                                     timestamp
                                                     description)
-                    (funcall check
-                             title
-                             timestamp
-                             location
-                             description))))
-       (format refusal
-               (truncate-string-to-width text 200 nil nil "..."))))
+                    (funcall check title timestamp location description))))
+       (format refusal (truncate-string-to-width text 200 nil nil "..."))))
    '((mu4e-autotask--file-setting-line
       . "Event text must not set file-wide settings: %S")
      (mu4e-autotask--drawer-end-line
-      .
-      "Event text must not hold an :END: that org-gcal misreads: %S")
+      . "Event text must not hold an :END: that org-gcal misreads: %S")
      ;; Org's agenda evaluates a line starting with "%%(" or "&%%(", and a
      ;; "<%%(...)>" timestamp anywhere in an entry, as Lisp without asking.
      ("%%(" . "Event text must not hold an Org diary sexp: %S")
@@ -1128,8 +1079,7 @@ columns ending in \"...\" if longer."
 Once it is, a missing dependency signals its own load error naming the
 library at fault."
   ;; A test stub can provide the posting function without the package.
-  (unless (or (require 'org-gcal nil t)
-              (fboundp 'org-gcal-post-at-point))
+  (unless (or (require 'org-gcal nil t) (fboundp 'org-gcal-post-at-point))
     (user-error "Recording the event requires org-gcal")))
 
 (defun mu4e-autotask--event-buffer (org-file)
@@ -1142,8 +1092,7 @@ buffer if it was visited only for that check."
               (derived-mode-p 'org-mode))
       (unless (memq buffer existing)
         (kill-buffer buffer))
-      (user-error "Event Org file does not open in Org mode: %S"
-                  org-file))
+      (user-error "Event Org file does not open in Org mode: %S" org-file))
     buffer))
 
 (defun mu4e-autotask--single-active-timestamp-p (timestamp)
@@ -1153,27 +1102,25 @@ only the first occurrence.  So does a square bracket, as org-gcal posts a
 drawer timestamp line that does not end in `>' as part of the description.
 So does a parse error, which Org 9.6's parser signals for some malformed
 timestamps instead of returning nil."
-  (and
-   (stringp timestamp)
-   (not (string-match-p "[][]" timestamp))
-   (with-temp-buffer
-     (insert timestamp)
-     (goto-char (point-min))
-     ;; Org's parser matches a repeater unit by `case-fold-search', t
-     ;; by default; do not let a caller's binding decide.
-     (let ((case-fold-search t))
-       (when-let* ((parsed
-                    (ignore-errors
-                      (org-element-timestamp-parser))))
-         (and
-          (memq
-           (org-element-property :type parsed) '(active active-range))
-          (equal
-           (org-element-property :raw-value parsed)
-           ;; The parse is multibyte; a unibyte TIMESTAMP holding a
-           ;; raw byte must still compare equal to it.
-           (string-to-multibyte timestamp))
-          (not (org-element-property :repeater-type parsed))))))))
+  (and (stringp timestamp)
+       (not (string-match-p "[][]" timestamp))
+       (with-temp-buffer
+         (insert timestamp)
+         (goto-char (point-min))
+         ;; Org's parser matches a repeater unit by `case-fold-search', t
+         ;; by default; do not let a caller's binding decide.
+         (let ((case-fold-search t))
+           (when-let* ((parsed
+                        (ignore-errors
+                          (org-element-timestamp-parser))))
+             (and (memq
+                   (org-element-property :type parsed) '(active active-range))
+                  (equal
+                   (org-element-property :raw-value parsed)
+                   ;; The parse is multibyte; a unibyte TIMESTAMP holding a
+                   ;; raw byte must still compare equal to it.
+                   (string-to-multibyte timestamp))
+                  (not (org-element-property :repeater-type parsed))))))))
 
 ;;;###autoload
 (cl-defun
@@ -1225,9 +1172,7 @@ capture into ORG-FILE is in progress: aborting the capture deletes the region it
 captures into, which would take in an entry appended at its end.  Errors from
 org-gcal itself, such as failing to get an access token, can still follow the
 write."
- (unless (and (consp target)
-              (stringp (car target))
-              (stringp (cdr target)))
+ (unless (and (consp target) (stringp (car target)) (stringp (cdr target)))
    (user-error
     "Event target must be a cons of strings (ORG-FILE . CALENDAR-ID): %S"
     target))
@@ -1244,9 +1189,8 @@ write."
                (cdr target)))
  (let ((joined-title
         (or (and (stringp title) (mu4e-autotask--join-lines title))
-            (user-error
-             "Event title must be a string with a non-blank line: %S"
-             title))))
+            (user-error "Event title must be a string with a non-blank line: %S"
+                        title))))
    (unless (mu4e-autotask--single-active-timestamp-p timestamp)
      (user-error
       "Event time must be one active Org timestamp or range, no repeater: %S"
@@ -1254,8 +1198,7 @@ write."
    (unless (string-or-null-p location)
      (user-error "Event location must be a string: %S" location))
    (unless (string-or-null-p description)
-     (user-error "Event description must be a string: %S"
-                 description))
+     (user-error "Event description must be a string: %S" description))
    (when-let* ((refusal
                 (mu4e-autotask--unsafe-text-refusal
                  title timestamp location description)))
@@ -1270,9 +1213,8 @@ write."
                         (with-current-buffer buffer
                           (bound-and-true-p org-capture-mode))))
                  (buffer-list))))
-     (user-error
-      "%s has an org-capture in progress; not recording the event"
-      (car target)))
+     (user-error "%s has an org-capture in progress; not recording the event"
+                 (car target)))
    (with-current-buffer (mu4e-autotask--event-buffer (car target))
      ;; The user may already visit this buffer narrowed and with point
      ;; anywhere; append at the buffer's true end and restore their view.
@@ -1294,17 +1236,14 @@ write."
           ": "
           (cdr target)
           "\n")
-         (when-let* ((joined-location
-                      (mu4e-autotask--join-lines location)))
+         (when-let* ((joined-location (mu4e-autotask--join-lines location)))
            (insert ":LOCATION: " joined-location "\n"))
-         (insert
-          ":END:\n" ":" org-gcal-drawer-name ":\n" timestamp "\n")
+         (insert ":END:\n" ":" org-gcal-drawer-name ":\n" timestamp "\n")
          ;; Test the sanitized text, not the raw description: a description
          ;; of only newlines is non-empty yet sanitizes to "", which must
          ;; not be inserted as a blank line before the drawer's `:END:'.
          (when description
-           (let ((sanitized
-                  (mu4e-autotask--sanitize-drawer-text description)))
+           (let ((sanitized (mu4e-autotask--sanitize-drawer-text description)))
              ;; org-gcal drops the timestamp line and up to two newlines
              ;; after it when posting, expecting the blank line its own
              ;; writer puts there; without one it drops a leading blank
@@ -1323,10 +1262,7 @@ Return one of the symbols `accepted', `tentative' or `declined'; signal a
   (pcase (car
           (read-multiple-choice
            "RSVP to this invitation? "
-           '((?a "accept")
-             (?t "tentative")
-             (?d "decline")
-             (?q "quit"))))
+           '((?a "accept") (?t "tentative") (?d "decline") (?q "quit"))))
     (?a 'accepted)
     (?t 'tentative)
     (?d 'declined)
@@ -1387,32 +1323,28 @@ mu4e's personal and alternative addresses."
      handle
      (list
       (lambda (attendee)
-        (when (or (member-ignore-case
-                   attendee
-                   (list address user-mail-address))
+        (when (or (member-ignore-case attendee (list address user-mail-address))
                   (mu4e-personal-or-alternative-address-p attendee))
           (push attendee listed))
         nil)))
     (setq listed (nreverse listed))
-    (if-let*
-        (((not (member-ignore-case address listed)))
-         ;; An unanchored alternative-address regexp may list another's
-         ;; address as the user's, so ask about each, and declining all
-         ;; answers as From.
-         (chosen
-          (seq-find
-           (lambda (candidate)
-             (y-or-n-p
-              (format
-               (concat
-                "The invitation lists you as %s, not %s; send the RSVP "
-                "From %s rather than as a new attendee? ")
-               candidate address candidate)))
-           listed)))
+    (if-let* (((not (member-ignore-case address listed)))
+              ;; An unanchored alternative-address regexp may list another's
+              ;; address as the user's, so ask about each, and declining all
+              ;; answers as From.
+              (chosen
+               (seq-find
+                (lambda (candidate)
+                  (y-or-n-p
+                   (format
+                    (concat
+                     "The invitation lists you as %s, not %s; send the RSVP "
+                     "From %s rather than as a new attendee? ")
+                    candidate address candidate)))
+                listed)))
         (progn
           ;; As `message-use-alternative-email-as-from' rewrites From.
-          (message-replace-header
-           "From" (message-make-from (cdr from) chosen))
+          (message-replace-header "From" (message-make-from (cdr from) chosen))
           (mu4e-autotask--icalendar-draft-from))
       from)))
 
@@ -1433,9 +1365,7 @@ supply an empty one in the decoded copy of HANDLE and strip it from the reply."
        ;; Emacs 29 and 30 against the whole ATTENDEE line, which ends in the
        ;; address; both take a string as a regexp, and 29 and 30 take no
        ;; function.
-       (ids
-        (list
-         (concat "\\(?:\\`\\|:\\)" (regexp-quote (car from)) "\\'")))
+       (ids (list (concat "\\(?:\\`\\|:\\)" (regexp-quote (car from)) "\\'")))
        ;; An invitation that does not list the user gets an attendee built
        ;; from these.
        (user-mail-address (car from))
@@ -1497,23 +1427,21 @@ compose buffer current and return the organizer address the reply goes to.
 Signal a `user-error' as `mu4e-autotask--icalendar-organizer' and
 `mu4e-autotask--icalendar-reply-from' do, or when no reply can be built; on a
 failure after composing, discard the draft."
-  (let*
-      ((organizer (mu4e-autotask--icalendar-organizer msg event))
-       (message-signature nil)
-       (message-cite-function #'mu4e-message-cite-nothing)
-       (mu4e-compose-reply-include-mime-types nil)
-       ;; The context is already picked.  Composing, mu4e would ask for one
-       ;; again or switch, setting its variables into the bindings above;
-       ;; hide the contexts as `mu4e-autotask-send-email' does.
-       (mu4e-contexts nil))
+  (let* ((organizer (mu4e-autotask--icalendar-organizer msg event))
+         (message-signature nil)
+         (message-cite-function #'mu4e-message-cite-nothing)
+         (mu4e-compose-reply-include-mime-types nil)
+         ;; The context is already picked.  Composing, mu4e would ask for one
+         ;; again or switch, setting its variables into the bindings above;
+         ;; hide the contexts as `mu4e-autotask-send-email' does.
+         (mu4e-contexts nil))
     ;; mu4e bug: `mu4e--view-add-mime-icons' assumes every `gnus-data' text
     ;; property holds an MM handle, but the gnus-icalendar RSVP buttons store
     ;; (HANDLE STATUS EVENT) there, so the citation render inside the reply
     ;; compose crashes on any text/calendar message.  The icons are cosmetic;
     ;; skip the pass.
     (if (fboundp 'mu4e--view-add-mime-icons)
-        (cl-letf (((symbol-function 'mu4e--view-add-mime-icons)
-                   #'ignore))
+        (cl-letf (((symbol-function 'mu4e--view-add-mime-icons) #'ignore))
           (mu4e-compose-reply-to organizer))
       (mu4e-compose-reply-to organizer))
     (let ((draft (current-buffer))
@@ -1523,19 +1451,17 @@ failure after composing, discard the draft."
       ;; draft, a failure would leave a draft without the reply, or orphan
       ;; REPLY-BUFFER; discard both on such a non-local exit.
       (unwind-protect
-          (let
-              ((reply
-                ;; mu4e may send the reply From a personal address other
-                ;; than `user-mail-address', the one the invitation was sent
-                ;; to.
-                (mu4e-autotask--icalendar-build-reply
-                 handle
-                 event
-                 status
-                 (mu4e-autotask--icalendar-reply-from handle))))
+          (let ((reply
+                 ;; mu4e may send the reply From a personal address other
+                 ;; than `user-mail-address', the one the invitation was sent
+                 ;; to.
+                 (mu4e-autotask--icalendar-build-reply
+                  handle
+                  event
+                  status
+                  (mu4e-autotask--icalendar-reply-from handle))))
             (unless reply
-              (user-error
-               "Cannot build the iTIP reply for this invitation"))
+              (user-error "Cannot build the iTIP reply for this invitation"))
             (setq reply-buffer
                   (mu4e-autotask--icalendar-fill-reply-buffer reply))
             (mu4e-autotask--goto-body-after-secure-tag)
@@ -1575,22 +1501,19 @@ Signal a `user-error' when the variable `user-full-name' is blank in that
 context."
   ;; Pick the context now, as mu4e would only while composing, so the name
   ;; checked is the one the reply is sent with.
-  (let*
-      ((context
-        (mu4e-context-determine msg mu4e-compose-context-policy))
-       ;; Without FORCE, switching to the current context sets nothing.
-       (name
-        (if (and context (not (eq context (mu4e-context-current))))
-            (alist-get 'user-full-name (mu4e-context-vars context)
-                       user-full-name)
-          user-full-name)))
+  (let* ((context (mu4e-context-determine msg mu4e-compose-context-policy))
+         ;; Without FORCE, switching to the current context sets nothing.
+         (name
+          (if (and context (not (eq context (mu4e-context-current))))
+              (alist-get 'user-full-name (mu4e-context-vars context)
+                         user-full-name)
+            user-full-name)))
     ;; An attendee gnus-icalendar adds is named by `user-full-name', which
     ;; composing binds to the From name, falling back to this one; an empty CN
     ;; fails Emacs 31's icalendar validation.  From is known only after
     ;; composing, so require this name here, before the prompt.
     (unless (and name (not (string-blank-p name)))
-      (user-error
-       "Sending a calendar RSVP requires setting `user-full-name'"))
+      (user-error "Sending a calendar RSVP requires setting `user-full-name'"))
     context))
 
 (defun mu4e-autotask--icalendar-rsvp (msg)
@@ -1604,41 +1527,38 @@ context."
       ;; Capture the event fields as plain strings: HANDLE, and the EVENT
       ;; derived from it, belong to the enclosing macro, so the send success
       ;; function must not close over them.
-      (let*
-          ((context (mu4e-autotask--icalendar-reply-context msg))
-           (status (mu4e-autotask--icalendar-read-status))
-           ;; SUMMARY is optional in RFC 5545.
-           (title
-            (or (mu4e-autotask--join-lines
-                 (gnus-icalendar-event:summary event))
-                (mu4e-autotask--join-lines
-                 (mu4e-message-field msg :subject))
-                "(no title)"))
-           (time (gnus-icalendar-event:org-timestamp event))
-           (description (gnus-icalendar-event:description event))
-           (location (gnus-icalendar-event:location event))
-           ;; Capture the target function in effect when the user answered
-           ;; the prompt: the send success function below must not re-read
-           ;; the variable, which could change before the hook fires.
-           (target-fn mu4e-autotask-icalendar-event-target-function)
-           (recording (and target-fn (not (eq status 'declined))))
-           (refusal
-            (and
-             recording
-             (or
-              ;; org-gcal posts no recurrence, so it would record only
-              ;; the first occurrence.
-              (when (gnus-icalendar-event:recurring-p event)
-                '(user-error
-                  "Cannot record a recurring event with org-gcal"))
-              (when-let* ((reason
-                           (mu4e-autotask--unsafe-text-refusal
-                            title time location description)))
-                (list 'user-error reason))
-              (condition-case err
-                  (ignore (mu4e-autotask--require-org-gcal))
-                (error
-                 err))))))
+      (let* ((context (mu4e-autotask--icalendar-reply-context msg))
+             (status (mu4e-autotask--icalendar-read-status))
+             ;; SUMMARY is optional in RFC 5545.
+             (title
+              (or (mu4e-autotask--join-lines
+                   (gnus-icalendar-event:summary event))
+                  (mu4e-autotask--join-lines (mu4e-message-field msg :subject))
+                  "(no title)"))
+             (time (gnus-icalendar-event:org-timestamp event))
+             (description (gnus-icalendar-event:description event))
+             (location (gnus-icalendar-event:location event))
+             ;; Capture the target function in effect when the user answered
+             ;; the prompt: the send success function below must not re-read
+             ;; the variable, which could change before the hook fires.
+             (target-fn mu4e-autotask-icalendar-event-target-function)
+             (recording (and target-fn (not (eq status 'declined))))
+             (refusal
+              (and recording
+                   (or
+                    ;; org-gcal posts no recurrence, so it would record only
+                    ;; the first occurrence.
+                    (when (gnus-icalendar-event:recurring-p event)
+                      '(user-error
+                        "Cannot record a recurring event with org-gcal"))
+                    (when-let* ((reason
+                                 (mu4e-autotask--unsafe-text-refusal
+                                  title time location description)))
+                      (list 'user-error reason))
+                    (condition-case err
+                        (ignore (mu4e-autotask--require-org-gcal))
+                      (error
+                       err))))))
         ;; An RSVP must not go out only for the recording to fail.  But the
         ;; target function may decline this message (returning nil), in which
         ;; case nothing would be recorded.  Signaling an error rather than
@@ -1652,16 +1572,13 @@ context."
         (when context
           (mu4e-context-switch nil (mu4e-context-name context)))
         (mu4e-autotask-do-send-email
-         (mu4e-autotask--icalendar-compose-rsvp
-          msg handle event status)
+         (mu4e-autotask--icalendar-compose-rsvp msg handle event status)
          (lambda ()
            ;; Resolve the target only after the send is confirmed: the target
            ;; function may have side effects, so a cancelled send must not run
            ;; it, nor a refusal rerun it after it returned nil above.
            (when-let* ((target
-                        (and recording
-                             (not refusal)
-                             (funcall target-fn msg))))
+                        (and recording (not refusal) (funcall target-fn msg))))
              (mu4e-autotask-create-org-gcal-event
               target
               title

@@ -36,6 +36,11 @@
 ;; in Emacs 29.1.
 (depends-on "emacs" "29.1")
 
+;; Without elisp-lint loaded, its unrecognized indent specs would make
+;; batch Emacs discard all directory locals, including fill-column.
+(when noninteractive
+  (setq enable-local-variables :safe))
+
 ;; mu4e is not an ELPA package; it ships with mu.  Locate its installed Lisp
 ;; directory and add it to `load-path' so byte-compilation, linting, and tests
 ;; can load it.  Override with the MU4E_LISP_DIR environment variable.
